@@ -1,0 +1,10 @@
+Package: local.ministream.ipad
+Name: StremIOS
+Version: 0.8.3
+Architecture: iphoneos-arm
+Description: Native Stremio-compatible client for iPads on iOS 8.0 and later.
+Homepage: https://github.com/siiddhantt/stremios
+Maintainer: StremIOS iOS 8 port
+Author: StremIOS iOS 8 port
+Section: Applications
+Depends: firmware (>= 8.0)
