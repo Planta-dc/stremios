@@ -91,7 +91,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential fakeroot rsync curl perl zip git unzip libtinfo6 \
             xz-utils dpkg dpkg-dev uuid-runtime \
-            libssl-dev libxml2-dev libcurl4-openssl-dev python3-pil
+            libssl-dev libxml2-dev libcurl4-openssl-dev python3-pil libplist-utils
 
       - name: Generate app icons and launch images
         run: |
@@ -99,7 +99,7 @@ jobs:
           # Info.plist points at Icon-*.png and Default-*.png. They are resized
           # from assets/icon.png, so the repository keeps only the master art.
           python3 scripts/make-assets.py
-          ls -lh Resources/Icon*.png Resources/Default-*.png
+          ls -lh Resources/Icon*.png Resources/Default*.png
 
       - name: Restore Theos cache
         id: theos-cache
@@ -212,9 +212,10 @@ jobs:
             echo "::error title=No build log::build.log was not created, or is empty"
             exit 0
           fi
-          total=$(wc -l < build.log)
+          # Linker debug-map warnings are noise here; keep the real errors.
+          total=$(grep -vc 'warning:' build.log || true)
           start=$(( total > 60 ? total - 59 : 1 ))
-          msg=$(sed -n "${start},${total}p" build.log \
+          msg=$(grep -v 'warning:' build.log | sed -n "${start},${total}p" \
                 | sed -e 's/%/%25/g' -e 's/\r$//' -e 's/$/%0A/' \
                 | tr -d '\n')
           echo "::error title=End of build.log (lines ${start}-${total})::${msg}"
