@@ -3,6 +3,7 @@
 #import "MSColorPickerViewController.h"
 #import "MSTheme.h"
 #import <math.h>
+#import "MSCompat.h"
 @interface MSSubtitleShadowCell : UITableViewCell
 @property(nonatomic,strong) UISwitch *shadowSwitch;
 @end

@@ -2,6 +2,7 @@
 #import "MSTorBoxClient.h"
 #import "MSAddons.h"
 #import "MSTheme.h"
+#import "MSCompat.h"
 
 @interface MSTorBoxSetupViewController ()
 @property(nonatomic, strong) UITextField *keyField;
@@ -61,7 +62,7 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
     [tableView deselectRowAtIndexPath:path animated:YES]; if (path.section!=1 || self.loading) return;
     if (path.row==0) [self validateKey];
-    else [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://torbox.app/settings"] options:@{} completionHandler:nil];
+    else MSOpenURL([NSURL URLWithString:@"https://torbox.app/settings"]);
 }
 - (void)validateKey {
     if (!self.visible || self.loading || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive || self.presentedViewController) return;

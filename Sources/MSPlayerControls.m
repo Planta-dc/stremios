@@ -6,6 +6,7 @@
 // bytes avoid runtime SVG/font dependencies and resource-copy omissions.
 #import "../Resources/PlayerIcons/GeneratedIcons.h"
 #include <string.h>
+#import "MSCompat.h"
 
 UIImage *MSPlayerIcon(NSString *name) {
     if (![name isKindOfClass:NSString.class] || name.length == 0) return nil;

@@ -12,6 +12,7 @@
 #import <MobileVLCKit/MobileVLCKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
+#import "MSCompat.h"
 
 static uint32_t MSVLCFourCC(const char *code) { return (uint32_t)(unsigned char)code[0] | ((uint32_t)(unsigned char)code[1]<<8) | ((uint32_t)(unsigned char)code[2]<<16) | ((uint32_t)(unsigned char)code[3]<<24); }
 static NSString *MSVLCCaptionCodecName(NSNumber *codec) {
@@ -74,12 +75,12 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     retirement.lastObservedState=-1; [retirement recordDiagnosticStage:1];
     player.delegate=retirement; player.drawable=nil; [player stop]; retirement.stopReturned=YES;
     __weak MSVLCRetirement *weakRetirement=retirement;
-    retirement.deadline=[NSTimer scheduledTimerWithTimeInterval:8 repeats:NO block:^(NSTimer *timer) {
+    retirement.deadline=MSScheduledTimerWithBlock(8, NO, ^(NSTimer *timer) {
         MSVLCRetirement *retirement=weakRetirement; if(!retirement)return; retirement.deadline=nil; retirement.deadlineExpired=YES; [retirement recordDiagnosticStage:retirement.diagnosticStage];
         if(retirement.completion) retirement.completion(NO);
         // A late Stopped event still releases it. Do not repeatedly poll or
         // destroy a live decoder merely because the wait deadline expired.
-    }];
+    });
 }
 - (void)mediaPlayerStateChanged:(NSNotification *)notification {
     if(notification.object!=self.player)return;
@@ -197,7 +198,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     [center addObserver:self selector:@selector(routeChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
     [center addObserver:self selector:@selector(servicesLost:) name:AVAudioSessionMediaServicesWereLostNotification object:nil];
     [center addObserver:self selector:@selector(servicesReset:) name:AVAudioSessionMediaServicesWereResetNotification object:nil];
-    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
+    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:@"UIAccessibilityVoiceOverStatusChanged" object:nil];
     [center addObserver:self selector:@selector(subtitlePreferencesChanged:) name:MSPlaybackPreferencesDidChangeNotification object:nil];
     [self updateStatusAppearance];
 }
@@ -290,13 +291,13 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
 - (void)scheduleHide {
     [self.hideTimer invalidate]; self.hideTimer = nil;
     if (!self.controlsVisible || !self.ready || !self.player.isPlaying || self.scrubbing || self.presentedViewController || !self.statusPanel.hidden || [self voiceOverIsRunning]) return;
-    __weak typeof(self) weakSelf = self; self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer) {
+    __weak typeof(self) weakSelf = self; self.hideTimer = MSScheduledTimerWithBlock(4, NO, ^(NSTimer *timer) {
         typeof(self) self=weakSelf; if (!self || self.hideTimer!=timer)return;
         self.hideTimer=nil;
         if([self voiceOverIsRunning]) { [self setControlsVisible:YES]; return; }
         if(!self.ready || !self.player.isPlaying || self.presentedViewController || self.scrubbing || !self.statusPanel.hidden)return;
         [self setControlsVisible:NO];
-    }];
+    });
 }
 - (void)beginPlayback {
     if (self.closing || self.player || self.pendingCaptionMedia || self.mediaServicesUnavailable || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
@@ -306,16 +307,16 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     self.knownAudioTracks=@[]; self.knownSubtitleTracks=@[]; self.lastObservedTime=0; self.lastAdvanceTime=NSProcessInfo.processInfo.systemUptime; self.lastPersistedAt=0; self.lastDiagnosticAt=0;
     self.statusPanel.hidden=NO; self.statusLabel.text=@"Loading…"; self.retryButton.hidden=YES; self.nextButton.hidden=YES; [self setControlsVisible:YES];
     self.captionMetadataRequested=NO; self.captionMetadataStatus=0; self.captionSourceHeight=0;
-    VLCMedia *input=[VLCMedia mediaWithURL:self.media.streamURL]; [input addOption:@":network-caching=1500"];
+    VLCMedia *input=[VLCMedia mediaWithURL:self.media.streamURL]; [input addOptions:@{@"network-caching": @"1500"}];
     if(MSPlaybackPreferences.sharedPreferences.subtitleVerticalOffset<=0.0001) { [self startPlaybackWithInput:input captionHeight:0]; return; }
     // sub-margin belongs to VLC's video compositor, not UIKit/retina pixels.
     // Only a non-default position needs this bounded public metadata request.
     self.captionMetadataRequested=YES; self.captionMetadataStatus=1; self.pendingCaptionMedia=input; input.delegate=self;
     NSUInteger generation=self.generation; __weak typeof(self) weakSelf=self;
-    self.captionParseTimer=[NSTimer scheduledTimerWithTimeInterval:3 repeats:NO block:^(NSTimer *timer) {
+    self.captionParseTimer=MSScheduledTimerWithBlock(3, NO, ^(NSTimer *timer) {
         typeof(self) self=weakSelf; if(!self || self.captionParseTimer!=timer || self.generation!=generation || self.pendingCaptionMedia!=input)return;
         [self completeCaptionPreparation:input];
-    }];
+    });
     [self recordStage:@"caption-metadata" code:0];
     VLCMediaParsingOptions parseOptions=self.media.streamURL.isFileURL?VLCMediaParseLocal:VLCMediaParseNetwork;
     if([input parseWithOptions:parseOptions timeout:2500]!=0)[self completeCaptionPreparation:input];
@@ -334,7 +335,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
         break;
     }
     [self.captionParseTimer invalidate]; self.captionParseTimer=nil;
-    input.delegate=nil; self.pendingCaptionMedia=nil; [input parseStop];
+    input.delegate=nil; self.pendingCaptionMedia=nil;
     if(self.closing || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     self.captionSourceHeight=height; self.captionMetadataStatus=height>0?2:3;
     [self startPlaybackWithInput:input captionHeight:height];
@@ -342,14 +343,16 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
 - (void)startPlaybackWithInput:(VLCMedia *)input captionHeight:(double)height {
     if(self.closing || self.player || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     AVAudioSession *audio=AVAudioSession.sharedInstance; NSError *error=nil;
-    if (![audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&error] || ![audio setActive:YES error:&error]) { [self fail:@"Audio could not start. Retry when the iPad is ready." code:1]; return; }
+    BOOL audioConfigured = [audio setCategory:AVAudioSessionCategoryPlayback error:&error];
+    if (audioConfigured) audioConfigured = [audio setMode:AVAudioSessionModeMoviePlayback error:&error];
+    if (!audioConfigured || ![audio setActive:YES error:&error]) { [self fail:@"Audio could not start. Retry when the iPad is ready." code:1]; return; }
     self.ownsAudioSession=YES; self.audioOwner=MSClaimAudioSession();
     // Never install a console/file logger: engine messages can contain private URLs.
     [self applyVideoLayout];
     NSArray *options=[@[@"--quiet",@"--no-video-title-show",@"--no-osd"] arrayByAddingObjectsFromArray:MSVLCSubtitleOptionsForVideoHeight(MSPlaybackPreferences.sharedPreferences,height)];
     options=[options arrayByAddingObjectsFromArray:MSVLCAdaptiveOptions(MSPlaybackPreferences.sharedPreferences)];
     self.player=[[VLCMediaPlayer alloc] initWithOptions:options];
-    self.player.libraryInstance.loggers=nil; self.player.delegate=self; self.player.drawable=self.videoView;
+    self.player.delegate=self; self.player.drawable=self.videoView;
     MSVLCApplySubtitleLiveStyle(self.player,MSPlaybackPreferences.sharedPreferences);
     self.player.scaleFactor=0;self.player.videoAspectRatio=NULL;self.player.videoCropGeometry=NULL;
     self.player.media=input; self.player.audio.muted=YES;
@@ -357,7 +360,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     [self.subtitles setStreamSourceFingerprint:self.media.sourceFingerprint]; [self.subtitles setStreamSubtitles:self.media.streamSubtitles ?: @[]];
     [self applyVideoLayout];
     __weak typeof(self) weakSelf=self; NSUInteger generation=self.generation;
-    self.startupTimer=[NSTimer scheduledTimerWithTimeInterval:30 repeats:NO block:^(NSTimer *timer) { typeof(self) self=weakSelf; if (!self || self.startupTimer!=timer || self.generation!=generation || self.ready) return; [self fail:@"Video did not start within 30 seconds. Retry playback or return with Done." code:2]; }];
+    self.startupTimer=MSScheduledTimerWithBlock(30, NO, ^(NSTimer *timer) { typeof(self) self=weakSelf; if (!self || self.startupTimer!=timer || self.generation!=generation || self.ready) return; [self fail:@"Video did not start within 30 seconds. Retry playback or return with Done." code:2]; });
     [self startTickTimer];
     [self recordStage:@"preparing" code:0]; [self.player play];
 }
@@ -379,7 +382,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     if (state==VLCMediaPlayerStateEnded) { [self ended]; return; }
     // VLC 3 can retain its Buffering enum after a successful seek while
     // frames and the timeline advance. Readiness must follow actual output.
-    BOOL producingVideo = self.player.isPlaying && self.player.hasVideoOut && self.currentTime > 0 && self.player.media.statistics.displayedPictures > 0;
+    BOOL producingVideo = self.player.isPlaying && self.player.hasVideoOut && self.currentTime > 0 && self.player.media.numberOfDisplayedPictures > 0;
     if (!self.ready && producingVideo) [self prepareReady];
     if (state==VLCMediaPlayerStateESAdded || (self.ready && NSProcessInfo.processInfo.systemUptime-self.lastTrackRefreshAt>2)) [self refreshTracks];
     if(self.ready && state==VLCMediaPlayerStatePaused) { [self.tickTimer invalidate]; self.tickTimer=nil; }
@@ -389,7 +392,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
 - (void)startTickTimer {
     if(self.tickTimer || !self.player || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
     __weak typeof(self) weakSelf=self; NSUInteger generation=self.generation;
-    self.tickTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) { typeof(self) self=weakSelf; if(self && self.tickTimer==timer && self.generation==generation)[self tick]; }];
+    self.tickTimer=MSScheduledTimerWithBlock(0.5, YES, ^(NSTimer *timer) { typeof(self) self=weakSelf; if(self && self.tickTimer==timer && self.generation==generation)[self tick]; });
 }
 - (void)prepareReady {
     if (!self.player || self.ready || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) return;
@@ -405,7 +408,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     } else if (fabs(self.currentTime-self.initialSeekTarget)>3) return;
     self.seekPending=NO; self.ready=YES; [self.startupTimer invalidate]; self.startupTimer=nil;
     self.advanceBaseline=self.currentTime; self.lastObservedTime=self.currentTime; self.lastAdvanceTime=NSProcessInfo.processInfo.systemUptime;
-    self.sourceAdvanceSeconds=0; self.sourceObservationStartedAt=self.lastAdvanceTime; self.lastDisplayedPictures=self.player.media.statistics.displayedPictures;
+    self.sourceAdvanceSeconds=0; self.sourceObservationStartedAt=self.lastAdvanceTime; self.lastDisplayedPictures=self.player.media.numberOfDisplayedPictures;
     self.lastProgressMediaTime=self.currentTime; self.lastProgressPictures=self.lastDisplayedPictures; self.showingBuffering=NO;
     self.audioRestoreDeadline=self.lastAdvanceTime+5;
     [MSLibraryStore.sharedStore registerMetadata:self.media.libraryMetadata ?: @{} forVideoIdentifier:self.media.identifier];
@@ -428,7 +431,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     [self updateStatusAppearance];
     if(self.ready && !CGSizeEqualToSize(self.sourceVideoSize,[self naturalVideoSize]))[self applyVideoLayout];
     if (!self.ready)return;
-    NSInteger pictures=self.player.media.statistics.displayedPictures;
+    NSInteger pictures=self.player.media.numberOfDisplayedPictures;
     NSTimeInterval delta=current-self.lastObservedTime;
     // Time and picture statistics arrive on different VLC callbacks. Accumulate
     // continuous media time independently, then require output and wall time.
@@ -477,7 +480,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
         self.userSeekTarget=llround(fraction*self.duration*1000)/1000.0;self.userSeekPending=YES;
         self.player.time=[VLCTime timeWithNumber:@(llround(self.userSeekTarget*1000))];
         self.lastAdvanceTime=NSProcessInfo.processInfo.systemUptime;self.userSeekStartedAt=self.lastAdvanceTime;
-        self.sourceAdvanceSeconds=0;self.sourceObservationStartedAt=self.lastAdvanceTime;self.lastDisplayedPictures=self.player.media.statistics.displayedPictures;
+        self.sourceAdvanceSeconds=0;self.sourceObservationStartedAt=self.lastAdvanceTime;self.lastDisplayedPictures=self.player.media.numberOfDisplayedPictures;
         [self displayTime:self.userSeekTarget duration:self.duration];
     }[self scheduleHide];
 }
@@ -546,7 +549,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     NSMutableDictionary *report=[@{@"schemaVersion":@2,@"engine":@"vlc",@"stage":stage,@"recordedAt":@(NSDate.date.timeIntervalSince1970),@"generation":@(self.generation),@"engineState":@(self.player ? self.player.state : -1),@"errorClass":@(code),@"ready":@(self.ready),@"seeking":@(self.seekPending),@"currentTimeSeconds":@(self.currentTime),@"durationSeconds":@(self.duration),@"sourceAdvanceRecorded":@(self.sourceSaved)} mutableCopy];
     report[@"captionMarginHeight"]=@(self.captionSourceHeight); report[@"captionMetadataStatus"]=@(self.captionMetadataStatus); report[@"captionMetadataFallback"]=@(self.captionMetadataStatus==3);
     if(self.player) {
-        VLCMediaStats stats=self.player.media.statistics; report[@"decodedVideo"]=@(stats.decodedVideo); report[@"displayedPictures"]=@(stats.displayedPictures); report[@"lostPictures"]=@(stats.lostPictures); report[@"decodedAudio"]=@(stats.decodedAudio); report[@"playedAudioBuffers"]=@(stats.playedAudioBuffers); report[@"videoWidth"]=@(self.player.videoSize.width); report[@"videoHeight"]=@(self.player.videoSize.height);
+        VLCMedia *media=self.player.media; report[@"decodedVideo"]=@(media.numberOfDecodedVideoBlocks); report[@"displayedPictures"]=@(media.numberOfDisplayedPictures); report[@"lostPictures"]=@(media.numberOfLostPictures); report[@"decodedAudio"]=@(media.numberOfDecodedAudioBlocks); report[@"playedAudioBuffers"]=@(media.numberOfPlayedAudioBuffers); report[@"videoWidth"]=@(self.player.videoSize.width); report[@"videoHeight"]=@(self.player.videoSize.height);
         NSInteger selected=self.player.currentVideoSubTitleIndex;report[@"selectedSubtitleID"]=@(selected);report[@"selectedSubtitleCodec"]=selected<0?@"off":@"unknown";
         NSMutableArray *codecs=[NSMutableArray array];for(NSDictionary *track in self.player.media.tracksInformation){if(codecs.count>=32)break;if(![track isKindOfClass:NSDictionary.class]||![track[VLCMediaTracksInformationType] isEqual:VLCMediaTracksInformationTypeText])continue;NSNumber *identifier=[track[VLCMediaTracksInformationId] isKindOfClass:NSNumber.class]?track[VLCMediaTracksInformationId]:@(-1);NSString *name=MSVLCCaptionCodecName(track[VLCMediaTracksInformationCodec]);[codecs addObject:@{@"id":identifier,@"codec":name}];if(identifier.integerValue==selected)report[@"selectedSubtitleCodec"]=name;}report[@"subtitleCodecs"]=codecs;
     }
@@ -557,7 +560,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     if(save)[self persistProgress]; self.generation++; self.ready=NO; self.seekPending=NO; self.scrubbing=NO; self.userSeekPending=NO; self.showingBuffering=NO;
     [self.startupTimer invalidate]; self.startupTimer=nil; [self.tickTimer invalidate]; self.tickTimer=nil; [self.hideTimer invalidate]; self.hideTimer=nil;
     [self.captionParseTimer invalidate]; self.captionParseTimer=nil;
-    VLCMedia *pending=self.pendingCaptionMedia; self.pendingCaptionMedia=nil; if(pending) { pending.delegate=nil; [pending parseStop]; self.captionMetadataStatus=4; }
+    VLCMedia *pending=self.pendingCaptionMedia; self.pendingCaptionMedia=nil; if(pending) { pending.delegate=nil; self.captionMetadataStatus=4; }
     [self.subtitles invalidate]; self.subtitles=nil; [self.audioPicker dismissViewControllerAnimated:NO completion:nil]; self.audioPicker=nil;
     VLCMediaPlayer *old=self.player; self.player=nil;
     if(old) {

@@ -9,6 +9,7 @@
 #import "MSLibraryStore.h"
 #import "MSStorageViewController.h"
 #import <math.h>
+#import "MSCompat.h"
 
 @implementation MSSettingsViewController
 - (instancetype)initWithCatalog:(NSArray *)catalog {

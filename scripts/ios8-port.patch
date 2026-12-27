@@ -1,0 +1,499 @@
+diff --git a/README.md b/README.md
+index f65b5da..610d51d 100644
+--- a/README.md
++++ b/README.md
+@@ -66,2 +66,2 @@ Catalogs, filters and content come from your providers. Compatible metadata, sou
+-| **Target** | arm64 iPads, iOS 12 and later. No iPhone build. |
+-| **Tested** | iPad mini 2 · iOS 12.5.8 · AppSync installation. Other devices and stock-device signing remain unverified. |
++| **Target** | armv7, armv7s and arm64 iPads, iOS 8.0 and later. No iPhone build. |
++| **Tested** | The original app was tested on an iPad mini 2 · iOS 12.5.8. This iOS 8 port is not yet tested on an iOS 8 device. |
+@@ -82 +82 @@ Catalogs, filters and content come from your providers. Compatible metadata, sou
+-Requires macOS, **full Xcode with iOS platform support**, Python 3.9+ and Git. Complete Xcode's first-launch setup; Command Line Tools alone are insufficient.
++The easiest way to build is **GitHub Actions**. Open **Actions → Build StremIOS (iOS 8.0) → Run workflow**, choose the architecture set and package format, then download the `.ipa` or `.deb` from **Artifacts**. GitHub installs Theos, the Linux iOS toolchain, the iPhoneOS SDK and MobileVLCKit 3.1.5 for you. No Mac is needed.
+@@ -84,16 +84 @@ Requires macOS, **full Xcode with iOS platform support**, Python 3.9+ and Git. C
+-```sh
+-git clone https://github.com/siiddhantt/stremios.git
+-cd stremios
+-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+-python3 Vendor/MobileVLCKit/fetch-vlckit.py --sources
+-MS_LAUNCH_MODE=static-ipad12 ./scripts/build.sh
+-```
+-
+-Output: `build/StremIOS-iOS12.ipa`. Dependencies: `.cache/vlckit/`.
+-
+-The script **ad-hoc signs** the app for jailbroken devices. Stock iPads need valid Apple signing and provisioning, which this script does not provide. The app requests no root, JIT or debugger entitlements.
+-
+-<details>
+-<summary>Build options and checks</summary>
+-
+-The static launch option supports all four orientations, but disables Split View and Slide Over. Omit `MS_LAUNCH_MODE` for the default storyboard launch path.
++For a local Linux build, see [docs/IOS8-PORT.md](docs/IOS8-PORT.md). In short:
+@@ -102,2 +87,4 @@ The static launch option supports all four orientations, but disables Split View
+-python3 tests/validate_project.py --require-sdk
+-python3 tests/test_launch_assets.py
++export THEOS=/path/to/theos
++export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
++./scripts/prepare-vlckit-ios8.sh
++make package DEPLOYMENT_TARGET=8.0 ARCHS="armv7 armv7s arm64" PACKAGE_FORMAT=ipa FINALPACKAGE=1
+@@ -106 +93 @@ python3 tests/test_launch_assets.py
+-These are host checks, not device playback tests. Pass `--fixtures-only` to validate offline protocol fixtures, or `--app /path/to/StremIOS.app` to inspect a build.
++Output: `packages/`. The build **pseudo-signs** the app for jailbroken devices. Stock iPads need valid Apple signing and provisioning. The app requests no root, JIT or debugger entitlements.
+@@ -108,20 +95 @@ These are host checks, not device playback tests. Pass `--fixtures-only` to vali
+-For custom locations:
+-
+-```sh
+-python3 Vendor/MobileVLCKit/fetch-vlckit.py --cache /absolute/cache --sources
+-MS_VLCKIT_FRAMEWORK=/absolute/cache/arm64/MobileVLCKit.framework \
+-  MS_LAUNCH_MODE=static-ipad12 ./scripts/build.sh /absolute/build-output
+-```
+-
+-Generate a rootful Debian package and static Sileo repository:
+-
+-```sh
+-python3 scripts/package-deb.py --ipa build/StremIOS-iOS12.ipa \
+-  --output build/sileo-repo --base-url https://example.com/repo/ \
+-  --version '0.8.3~beta1' --extra-notices Resources/ThirdPartyNotices.txt \
+-  --source-instructions Vendor/MobileVLCKit/SOURCE-AND-RELINKING.txt
+-```
+-
+-Use a new output directory and your final HTTPS address. This creates files locally; it does not install or publish them. Run `python3 packaging/test_package.py` to check the packaging logic.
+-
+-</details>
++The workflow checks the built slices, minimum iOS version, iPad metadata, icons, launch images, linked VLC playback engine and WebP decoder. These checks do not run the app on an iPad.
+@@ -133 +101 @@ History and preferences stay local. Configured add-on links may contain credenti
+-App code: **[MIT](LICENSE)**, © Siddhant Rai. MobileVLCKit 3.7.4 and other dependencies retain their own licenses. Releases include dependency sources and notices; see the [dependency recipe](Vendor/MobileVLCKit/BUILDING.txt) for rebuilding and replacing the playback library, and [third-party notices](Resources/ThirdPartyNotices.txt) for attribution.
++App code: **[MIT](LICENSE)**, © Siddhant Rai. MobileVLCKit 3.1.5 and other dependencies retain their own licenses. See [third-party notices](Resources/ThirdPartyNotices.txt) for attribution and [docs/IOS8-PORT.md](docs/IOS8-PORT.md) for the iOS 8 build.
+diff --git a/Resources/Info.plist b/Resources/Info.plist
+index b13ad93..301a5e8 100644
+--- a/Resources/Info.plist
++++ b/Resources/Info.plist
+@@ -16,0 +17,3 @@
++				<string>Icon-29</string>
++				<string>Icon-40</string>
++				<string>Icon-58</string>
+@@ -18 +21,4 @@
+-				<string>Icon-83.5</string>
++				<string>Icon-80</string>
++				<string>Icon-120</string>
++				<string>Icon-152</string>
++				<string>Icon-167</string>
+@@ -19,0 +26,2 @@
++			<key>UIPrerenderedIcon</key>
++			<false/>
+@@ -41 +49 @@
+-	<string>12.0</string>
++	<string>8.0</string>
+@@ -51,2 +58,0 @@
+-	<key>UILaunchStoryboardName</key>
+-	<string>LaunchScreen</string>
+@@ -55 +61 @@
+-		<string>arm64</string>
++		<string>armv7</string>
+@@ -56,0 +63,25 @@
++	<key>UILaunchImages</key>
++	<array>
++		<dict>
++			<key>UILaunchImageMinimumOSVersion</key>
++			<string>8.0</string>
++			<key>UILaunchImageName</key>
++			<string>Default-Portrait</string>
++			<key>UILaunchImageOrientation</key>
++			<string>Portrait</string>
++			<key>UILaunchImageSize</key>
++			<string>{768, 1024}</string>
++		</dict>
++		<dict>
++			<key>UILaunchImageMinimumOSVersion</key>
++			<string>8.0</string>
++			<key>UILaunchImageName</key>
++			<string>Default-Landscape</string>
++			<key>UILaunchImageOrientation</key>
++			<string>Landscape</string>
++			<key>UILaunchImageSize</key>
++			<string>{1024, 768}</string>
++		</dict>
++	</array>
++	<key>UIStatusBarStyle</key>
++	<string>UIStatusBarStyleLightContent</string>
+diff --git a/Sources/MSAddonsViewController.m b/Sources/MSAddonsViewController.m
+index 8c84089..a5282fb 100644
+--- a/Sources/MSAddonsViewController.m
++++ b/Sources/MSAddonsViewController.m
+@@ -7,0 +8 @@
++#import "MSCompat.h"
+@@ -220 +221 @@
+-    if (safe) [alert addAction:[UIAlertAction actionWithTitle:@"Open configuration" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { [UIApplication.sharedApplication openURL:URL options:@{} completionHandler:nil]; }]];
++    if (safe) [alert addAction:[UIAlertAction actionWithTitle:@"Open configuration" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { MSOpenURL(URL); }]];
+diff --git a/Sources/MSAppDelegate.m b/Sources/MSAppDelegate.m
+index 9252b90..be95b0b 100644
+--- a/Sources/MSAppDelegate.m
++++ b/Sources/MSAppDelegate.m
+@@ -9,0 +10 @@
++#import "MSCompat.h"
+diff --git a/Sources/MSBrowseViewController.m b/Sources/MSBrowseViewController.m
+index fb92e2b..c8bbeb1 100644
+--- a/Sources/MSBrowseViewController.m
++++ b/Sources/MSBrowseViewController.m
+@@ -7,0 +8 @@
++#import "MSCompat.h"
+diff --git a/Sources/MSCatalogDetailViewController.m b/Sources/MSCatalogDetailViewController.m
+index 9cea730..8e06f3b 100644
+--- a/Sources/MSCatalogDetailViewController.m
++++ b/Sources/MSCatalogDetailViewController.m
+@@ -7,0 +8 @@
++#import "MSCompat.h"
+@@ -110 +111 @@ static UIColor *MSBackdropColor(UIImage *image) {
+-    self.tableView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
++    self.tableView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever; self.automaticallyAdjustsScrollViewInsets=NO;
+@@ -115 +115,0 @@ static UIColor *MSBackdropColor(UIImage *image) {
+-    if(@available(iOS 13.0,*)){UINavigationBarAppearance *appearance=[UINavigationBarAppearance new];[appearance configureWithTransparentBackground];self.navigationItem.standardAppearance=appearance;self.navigationItem.compactAppearance=appearance;self.navigationItem.scrollEdgeAppearance=appearance;if(@available(iOS 15.0,*))self.navigationItem.compactScrollEdgeAppearance=appearance;}
+@@ -208 +207,0 @@ static UIColor *MSBackdropColor(UIImage *image) {
+-    __weak typeof(self) weakSelf = self;
+@@ -210,7 +209,10 @@ static UIColor *MSBackdropColor(UIImage *image) {
+-    self.spinnerDelay = [NSTimer scheduledTimerWithTimeInterval:0.12 repeats:NO block:^(NSTimer *timer) {
+-        (void)timer; typeof(self) self = weakSelf; self.spinnerDelay = nil;
+-        if (self.visible && !self.contentRevealed) [self.loadingSpinner startAnimating];
+-    }];
+-    self.revealDeadline = [NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer) {
+-        (void)timer; [weakSelf initialRevealExpired];
+-    }];
++    // NSTimer's block API is iOS 10+, so these use the classic target/selector form.
++    self.spinnerDelay = [NSTimer scheduledTimerWithTimeInterval:0.12 target:self selector:@selector(spinnerDelayElapsed:) userInfo:nil repeats:NO];
++    self.revealDeadline = [NSTimer scheduledTimerWithTimeInterval:4 target:self selector:@selector(revealDeadlineElapsed:) userInfo:nil repeats:NO];
++}
++- (void)spinnerDelayElapsed:(NSTimer *)timer {
++    (void)timer; self.spinnerDelay = nil;
++    if (self.visible && !self.contentRevealed) [self.loadingSpinner startAnimating];
++}
++- (void)revealDeadlineElapsed:(NSTimer *)timer {
++    (void)timer; [self initialRevealExpired];
+@@ -471 +473 @@ static UIColor *MSBackdropColor(UIImage *image) {
+-    CGFloat minimumTitleY=MAX(24,self.tableView.safeAreaInsets.top+20);
++    CGFloat minimumTitleY=MAX(24,self.topLayoutGuide.length+20);
+@@ -492 +494 @@ static UIColor *MSBackdropColor(UIImage *image) {
+-    UIEdgeInsets inset=UIEdgeInsetsMake(0,0,self.tableView.safeAreaInsets.bottom,0);
++    UIEdgeInsets inset=UIEdgeInsetsMake(0,0,self.bottomLayoutGuide.length,0);
+@@ -494 +496 @@ static UIColor *MSBackdropColor(UIImage *image) {
+-    self.tableView.scrollIndicatorInsets=UIEdgeInsetsMake(self.tableView.safeAreaInsets.top,0,inset.bottom,0);
++    self.tableView.scrollIndicatorInsets=UIEdgeInsetsMake(self.topLayoutGuide.length,0,inset.bottom,0);
+diff --git a/Sources/MSCatalogPickerViewController.m b/Sources/MSCatalogPickerViewController.m
+index 3369366..dda63f0 100644
+--- a/Sources/MSCatalogPickerViewController.m
++++ b/Sources/MSCatalogPickerViewController.m
+@@ -2,0 +3 @@
++#import "MSCompat.h"
+@@ -100 +101,2 @@ static MSSettingsCell *MSCatalogChoiceCell(UITableView *table, NSString *title,
+-        self.search.searchBar.placeholder=[@"Find " stringByAppendingString:self.title.lowercaseString];self.search.searchBar.barStyle=UIBarStyleBlack;self.navigationItem.searchController=self.search;self.navigationItem.hidesSearchBarWhenScrolling=NO;
++        self.search.searchBar.placeholder=[@"Find " stringByAppendingString:self.title.lowercaseString];self.search.searchBar.barStyle=UIBarStyleBlack;
++        self.navigationItem.titleView=self.search.searchBar;
+diff --git a/Sources/MSCatalogViewController.m b/Sources/MSCatalogViewController.m
+index 781d039..3f2f9fa 100644
+--- a/Sources/MSCatalogViewController.m
++++ b/Sources/MSCatalogViewController.m
+@@ -9,0 +10 @@
++#import "MSCompat.h"
+@@ -15,2 +16 @@ static UIFont *MSCatalogTextFont(UIFontTextStyle style, UITraitCollection *trait
+-    UIFont *base=[UIFont systemFontOfSize:headline?17:13 weight:headline?UIFontWeightSemibold:UIFontWeightRegular];
+-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:base compatibleWithTraitCollection:traits];
++    return MSFontForStyleWeight(style, headline?UIFontWeightSemibold:UIFontWeightRegular, traits);
+@@ -75 +75 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
+-    return [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold] compatibleWithTraitCollection:traits];
++    return MSFontForStyleWeight(UIFontTextStyleSubheadline, UIFontWeightSemibold, traits);
+@@ -163,0 +164,8 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
++- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
++    // UICollectionView does not drive UIRefreshControl on iOS 8, so start the
++    // same control when the user pulls the catalog down far enough.
++    if (!self.refreshControl.isRefreshing && scrollView.isDragging && scrollView.contentOffset.y < -scrollView.contentInset.top - 60) {
++        [self.refreshControl beginRefreshing];
++        [self refreshCatalog];
++    }
++}
+@@ -176 +184,3 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
+-    self.navigationItem.searchController=self.searchController;self.navigationItem.hidesSearchBarWhenScrolling=NO;
++    // UINavigationItem.searchController arrived in iOS 11. On iOS 8 the search
++    // bar lives in the title view, which is the supported pattern there.
++    self.navigationItem.titleView=self.searchController.searchBar;
+@@ -194 +204 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
+-    self.refreshControl=[UIRefreshControl new];self.refreshControl.tintColor=MSAccentColor();[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];self.collection.refreshControl=self.refreshControl;
++    self.refreshControl=[UIRefreshControl new];self.refreshControl.tintColor=MSAccentColor();[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];[self.collection ms_setRefreshControl:self.refreshControl];
+@@ -261 +271 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
+-    self.navigationItem.searchController=self.searchController;self.searchController.searchBar.userInteractionEnabled=YES;
++    self.searchController.searchBar.userInteractionEnabled=YES;
+diff --git a/Sources/MSColorPickerViewController.m b/Sources/MSColorPickerViewController.m
+index 14b5025..b9390eb 100644
+--- a/Sources/MSColorPickerViewController.m
++++ b/Sources/MSColorPickerViewController.m
+@@ -4,0 +5 @@
++#import "MSCompat.h"
+@@ -42 +43 @@
+-        for(NSUInteger column=0;column<4;column++){NSUInteger index=row*4+column;UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];button.backgroundColor=MSColorFromHex(colors[index]);button.accessibilityLabel=names[index];button.accessibilityValue=[@"#" stringByAppendingString:colors[index]];button.accessibilityIdentifier=colors[index];button.tag=index;button.layer.cornerRadius=12;button.layer.borderWidth=2;[button setTitleColor:UIColor.blackColor forState:UIControlStateNormal];button.titleLabel.font=[UIFont systemFontOfSize:21 weight:UIFontWeightBold];[button.heightAnchor constraintGreaterThanOrEqualToConstant:48].active=YES;[button addTarget:self action:@selector(paletteSelected:) forControlEvents:UIControlEventTouchUpInside];[line addArrangedSubview:button];[buttons addObject:button];}
++        for(NSUInteger column=0;column<4;column++){NSUInteger index=row*4+column;UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];button.backgroundColor=MSColorFromHex(colors[index]);button.accessibilityLabel=names[index];button.accessibilityValue=[@"#" stringByAppendingString:colors[index]];button.accessibilityIdentifier=colors[index];button.tag=index;button.layer.cornerRadius=12;button.layer.borderWidth=2;[button setTitleColor:UIColor.blackColor forState:UIControlStateNormal];button.titleLabel.font=[UIFont ms_systemFontOfSize:21 weight:UIFontWeightBold];[button.heightAnchor constraintGreaterThanOrEqualToConstant:48].active=YES;[button addTarget:self action:@selector(paletteSelected:) forControlEvents:UIControlEventTouchUpInside];[line addArrangedSubview:button];[buttons addObject:button];}
+@@ -48 +49 @@
+-    self.hexField=[UITextField new];self.hexField.borderStyle=UITextBorderStyleRoundedRect;self.hexField.backgroundColor=MSSurfaceColor();self.hexField.textColor=MSPrimaryColor();self.hexField.tintColor=MSAccentColor();self.hexField.font=[UIFont monospacedDigitSystemFontOfSize:17 weight:UIFontWeightRegular];self.hexField.autocapitalizationType=UITextAutocapitalizationTypeAllCharacters;self.hexField.autocorrectionType=UITextAutocorrectionTypeNo;self.hexField.spellCheckingType=UITextSpellCheckingTypeNo;self.hexField.keyboardType=UIKeyboardTypeASCIICapable;self.hexField.returnKeyType=UIReturnKeyDone;self.hexField.delegate=self;self.hexField.accessibilityLabel=@"Hex colour, six hexadecimal digits";self.hexField.placeholder=@"#RRGGBB";[self.hexField.heightAnchor constraintGreaterThanOrEqualToConstant:48].active=YES;[self.hexField addTarget:self action:@selector(hexChanged:) forControlEvents:UIControlEventEditingChanged];[stack addArrangedSubview:self.hexField];
++    self.hexField=[UITextField new];self.hexField.borderStyle=UITextBorderStyleRoundedRect;self.hexField.backgroundColor=MSSurfaceColor();self.hexField.textColor=MSPrimaryColor();self.hexField.tintColor=MSAccentColor();self.hexField.font=[UIFont ms_monospacedDigitSystemFontOfSize:17 weight:UIFontWeightRegular];self.hexField.autocapitalizationType=UITextAutocapitalizationTypeAllCharacters;self.hexField.autocorrectionType=UITextAutocorrectionTypeNo;self.hexField.spellCheckingType=UITextSpellCheckingTypeNo;self.hexField.keyboardType=UIKeyboardTypeASCIICapable;self.hexField.returnKeyType=UIReturnKeyDone;self.hexField.delegate=self;self.hexField.accessibilityLabel=@"Hex colour, six hexadecimal digits";self.hexField.placeholder=@"#RRGGBB";[self.hexField.heightAnchor constraintGreaterThanOrEqualToConstant:48].active=YES;[self.hexField addTarget:self action:@selector(hexChanged:) forControlEvents:UIControlEventEditingChanged];[stack addArrangedSubview:self.hexField];
+diff --git a/Sources/MSDetailViewController.m b/Sources/MSDetailViewController.m
+index 6165008..c0b5113 100644
+--- a/Sources/MSDetailViewController.m
++++ b/Sources/MSDetailViewController.m
+@@ -5,0 +6 @@
++#import "MSCompat.h"
+diff --git a/Sources/MSPlaybackChromeView.m b/Sources/MSPlaybackChromeView.m
+index 9257257..066fb1c 100644
+--- a/Sources/MSPlaybackChromeView.m
++++ b/Sources/MSPlaybackChromeView.m
+@@ -3,0 +4 @@
++#import "MSCompat.h"
+@@ -52 +53 @@
+-    self.timeLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.timeLabel.textAlignment=NSTextAlignmentRight;self.timeLabel.numberOfLines=1;self.timeLabel.text=@"0:00";self.timeLabel.font=[UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
++    self.timeLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.timeLabel.textAlignment=NSTextAlignmentRight;self.timeLabel.numberOfLines=1;self.timeLabel.text=@"0:00";self.timeLabel.font=[UIFont ms_monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+@@ -68 +69 @@
+-    self.statusLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.statusLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightMedium];self.statusLabel.numberOfLines=1;self.statusLabel.text=@"Loading…";[self.statusLabel setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisHorizontal];
++    self.statusLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.statusLabel.font=[UIFont ms_systemFontOfSize:13 weight:UIFontWeightMedium];self.statusLabel.numberOfLines=1;self.statusLabel.text=@"Loading…";[self.statusLabel setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisHorizontal];
+@@ -76 +77 @@
+-    UILayoutGuide *safe=self.safeAreaLayoutGuide;
++    MSLayoutGuide *safe=self.safeAreaLayoutGuide;
+diff --git a/Sources/MSPlaybackViewController.m b/Sources/MSPlaybackViewController.m
+index bd52a65..18fe213 100644
+--- a/Sources/MSPlaybackViewController.m
++++ b/Sources/MSPlaybackViewController.m
+@@ -14,0 +15 @@
++#import "MSCompat.h"
+@@ -32,5 +33,18 @@ static NSString *MSSafeErrorDomain(NSString *domain) {
+-static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    if ([reason isEqualToString:AVPlayerWaitingToMinimizeStallsReason]) return @"minimize-stalls";
+-    if ([reason isEqualToString:AVPlayerWaitingWhileEvaluatingBufferingRateReason]) return @"evaluating-buffer";
+-    if ([reason isEqualToString:AVPlayerWaitingWithNoItemToPlayReason]) return @"no-item";
+-    return reason ? @"other" : @"none";
++static void MSSetPreferredMaximumResolution(AVPlayerItem *item, CGSize size) {
++    // preferredMaximumResolution is iOS 11+. Use NSInvocation so older systems
++    // skip it without an availability thunk that needs compiler-rt on iOS 8.
++    SEL selector = NSSelectorFromString(@"setPreferredMaximumResolution:");
++    if (![item respondsToSelector:selector]) return;
++    NSMethodSignature *signature = [item methodSignatureForSelector:selector];
++    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
++    invocation.target = item; invocation.selector = selector;
++    [invocation setArgument:&size atIndex:2]; [invocation invoke];
++}
++static NSString *MSSafeWaitingReason(NSString *reason) {
++    // The AVPlayerWaitingReason constants are iOS 10+. Match their stable raw
++    // values on newer systems and report none on iOS 8/9.
++    if (![reason isKindOfClass:NSString.class] || !reason.length) return @"none";
++    if ([reason rangeOfString:@"MinimizeStalls"].location != NSNotFound) return @"minimize-stalls";
++    if ([reason rangeOfString:@"EvaluatingBufferingRate"].location != NSNotFound) return @"evaluating-buffer";
++    if ([reason rangeOfString:@"NoItemToPlay"].location != NSNotFound) return @"no-item";
++    return @"other";
+@@ -46,0 +61,2 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
++@property (nonatomic) BOOL observingRate;
++@property (nonatomic) BOOL observingLikelyToKeepUp;
+@@ -136 +152,3 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
++    // The iOS 11 notification spelling is the same string; the old spelling is
++    // used as a literal so the symbol is not weak-linked on iOS 8.
++    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:@"UIAccessibilityVoiceOverStatusChanged" object:nil];
+@@ -216 +234 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    self.hideTimer=[NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer){
++    self.hideTimer=MSScheduledTimerWithBlock(4, NO, ^(NSTimer *timer){
+@@ -221 +239 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    }];
++    });
+@@ -292 +310,2 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    BOOL configured = [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&audioError];
++    BOOL configured = [audio setCategory:AVAudioSessionCategoryPlayback error:&audioError];
++    if (configured) configured = [audio setMode:AVAudioSessionModeMoviePlayback error:&audioError];
+@@ -315,2 +334,7 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    if ([quality isEqual:@"720p"]) { self.item.preferredMaximumResolution = CGSizeMake(1280, 720); self.item.preferredPeakBitRate = 2200000; }
+-    else if ([quality isEqual:@"1080p"]) { self.item.preferredMaximumResolution = CGSizeMake(1920, 1080); self.item.preferredPeakBitRate = 5000000; }
++    if ([quality isEqual:@"720p"]) {
++        MSSetPreferredMaximumResolution(self.item, CGSizeMake(1280, 720));
++        self.item.preferredPeakBitRate = 2200000;
++    } else if ([quality isEqual:@"1080p"]) {
++        MSSetPreferredMaximumResolution(self.item, CGSizeMake(1920, 1080));
++        self.item.preferredPeakBitRate = 5000000;
++    }
+@@ -335,2 +359,11 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    [self.player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
+-    self.observingTimeControl = YES;
++    if ([self.player respondsToSelector:NSSelectorFromString(@"timeControlStatus")]) {
++        [self.player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
++        self.observingTimeControl = YES;
++    } else {
++        // iOS 8/9 has no timeControlStatus KVO. Rate and buffer state provide
++        // the same pause/waiting/playing transitions.
++        [self.player addObserver:self forKeyPath:@"rate" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
++        self.observingRate = YES;
++        [self.item addObserver:self forKeyPath:@"playbackLikelyToKeepUp" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
++        self.observingLikelyToKeepUp = YES;
++    }
+@@ -376 +409 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-        AVPlayer *observedPlayer = object;
++        AVPlayer *observedPlayer = [object isKindOfClass:AVPlayer.class] ? object : (object == self.item ? self.player : nil);
+@@ -516 +549 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    self.bufferingTimer = [NSTimer timerWithTimeInterval:wait repeats:NO block:^(NSTimer *timer) {
++    self.bufferingTimer = MSTimerWithBlock(wait, NO, ^(NSTimer *timer) {
+@@ -537 +570 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    }];
++    });
+@@ -550 +583 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    self.startupTimer = [NSTimer timerWithTimeInterval:30 repeats:NO block:^(NSTimer *timer) {
++    self.startupTimer = MSTimerWithBlock(30, NO, ^(NSTimer *timer) {
+@@ -563 +596 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    }];
++    });
+@@ -809 +842 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    AVMediaSelectionOption *selected = [item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:self.audioGroup];
++    AVMediaSelectionOption *selected = [item selectedMediaOptionInMediaSelectionGroup:self.audioGroup];
+@@ -857 +890,3 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
+-    self.observingPlayer = NO; self.observingTimeControl = NO;
++    if (self.observingRate && self.player) [self.player removeObserver:self forKeyPath:@"rate" context:MSPlayerTimeControlContext];
++    if (self.observingLikelyToKeepUp && self.item) [self.item removeObserver:self forKeyPath:@"playbackLikelyToKeepUp" context:MSPlayerTimeControlContext];
++    self.observingPlayer = NO; self.observingTimeControl = NO; self.observingRate = NO; self.observingLikelyToKeepUp = NO;
+diff --git a/Sources/MSPlayerControls.m b/Sources/MSPlayerControls.m
+index b1adf2c..800d392 100644
+--- a/Sources/MSPlayerControls.m
++++ b/Sources/MSPlayerControls.m
+@@ -8,0 +9 @@
++#import "MSCompat.h"
+diff --git a/Sources/MSSettingsComponents.m b/Sources/MSSettingsComponents.m
+index 5af9b1e..e558bc6 100644
+--- a/Sources/MSSettingsComponents.m
++++ b/Sources/MSSettingsComponents.m
+@@ -2,0 +3 @@
++#import "MSCompat.h"
+@@ -16 +17 @@
+-        _chevron=MSLabel(UIFontTextStyleBody,MSSecondaryColor()); _chevron.text=@"›"; _chevron.font=[UIFont systemFontOfSize:24 weight:UIFontWeightLight];
++        _chevron=MSLabel(UIFontTextStyleBody,MSSecondaryColor()); _chevron.text=@"›"; _chevron.font=[UIFont ms_systemFontOfSize:24 weight:UIFontWeightLight];
+diff --git a/Sources/MSSettingsViewController.m b/Sources/MSSettingsViewController.m
+index a463330..b57a298 100644
+--- a/Sources/MSSettingsViewController.m
++++ b/Sources/MSSettingsViewController.m
+@@ -11,0 +12 @@
++#import "MSCompat.h"
+diff --git a/Sources/MSStreamListViewController.m b/Sources/MSStreamListViewController.m
+index e2ca29e..f642c65 100644
+--- a/Sources/MSStreamListViewController.m
++++ b/Sources/MSStreamListViewController.m
+@@ -13,0 +14 @@
++#import "MSCompat.h"
+diff --git a/Sources/MSSubtitleController.m b/Sources/MSSubtitleController.m
+index 96af15a..7a6b85a 100644
+--- a/Sources/MSSubtitleController.m
++++ b/Sources/MSSubtitleController.m
+@@ -9,0 +10 @@
++#import "MSCompat.h"
+@@ -204 +205 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
+-        _label.font = [UIFont systemFontOfSize:25 weight:UIFontWeightSemibold]; _label.textAlignment = NSTextAlignmentCenter;
++        _label.font = [UIFont ms_systemFontOfSize:25 weight:UIFontWeightSemibold]; _label.textAlignment = NSTextAlignmentCenter;
+@@ -244 +245 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
+-    return [self.item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:self.embeddedGroup] == self.embeddedOptions[index];
++    return [self.item selectedMediaOptionInMediaSelectionGroup:self.embeddedGroup] == self.embeddedOptions[index];
+@@ -343 +344 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
+-        self.clockTimer=[NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *timer){ (void)timer; [weakSelf updateText]; }];
++        self.clockTimer=MSTimerWithBlock(0.2, YES, ^(NSTimer *timer){ (void)timer; [weakSelf updateText]; });
+@@ -639 +640 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
+-                self.embeddedRestoreTimer=[NSTimer scheduledTimerWithTimeInterval:5 repeats:NO block:^(NSTimer *timer) {
++                self.embeddedRestoreTimer=MSScheduledTimerWithBlock(5, NO, ^(NSTimer *timer) {
+@@ -642 +643 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
+-                }];
++                });
+diff --git a/Sources/MSSubtitleSettingsViewController.m b/Sources/MSSubtitleSettingsViewController.m
+index b04470e..e7fb6cf 100644
+--- a/Sources/MSSubtitleSettingsViewController.m
++++ b/Sources/MSSubtitleSettingsViewController.m
+@@ -5,0 +6 @@
++#import "MSCompat.h"
+diff --git a/Sources/MSTheme.m b/Sources/MSTheme.m
+index bac794f..d48b0e5 100644
+--- a/Sources/MSTheme.m
++++ b/Sources/MSTheme.m
+@@ -4,0 +5 @@
++#import "MSCompat.h"
+@@ -33 +34 @@ UIFont *MSSubtitleFont(MSPlaybackPreferences *preferences) {
+-    return (name?[UIFont fontWithName:name size:preferences.subtitleFontSize]:nil) ?: [UIFont systemFontOfSize:preferences.subtitleFontSize weight:weight];
++    return (name?[UIFont fontWithName:name size:preferences.subtitleFontSize]:nil) ?: [UIFont ms_systemFontOfSize:preferences.subtitleFontSize weight:weight];
+@@ -76,3 +77,3 @@ UIFont *MSFont(UIFontTextStyle style, UIFontWeight weight) {
+-    NSDictionary *sizes=@{UIFontTextStyleLargeTitle:@34,UIFontTextStyleTitle1:@28,UIFontTextStyleTitle2:@22,UIFontTextStyleTitle3:@20,UIFontTextStyleHeadline:@17,UIFontTextStyleBody:@17,UIFontTextStyleCallout:@16,UIFontTextStyleSubheadline:@15,UIFontTextStyleFootnote:@13,UIFontTextStyleCaption1:@12,UIFontTextStyleCaption2:@11};
+-    UIFont *base=[UIFont systemFontOfSize:[sizes[style]?:@17 doubleValue] weight:weight];
+-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:base];
++    // iOS 8 has no UIFontMetrics; MSCompat picks a point size for the style
++    // and scales it for the current Dynamic Type category.
++    return MSFontForStyleWeight(style, weight, nil);
+@@ -173 +174 @@ UIImage *MSDemoArtwork(void) {
+-        NSDictionary *tag = @{NSFontAttributeName:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold], NSForegroundColorAttributeName:MSSecondaryColor(), NSKernAttributeName:@2};
++        NSDictionary *tag = @{NSFontAttributeName:[UIFont ms_systemFontOfSize:12 weight:UIFontWeightSemibold], NSForegroundColorAttributeName:MSSecondaryColor(), NSKernAttributeName:@2};
+@@ -175 +176 @@ UIImage *MSDemoArtwork(void) {
+-        NSDictionary *title = @{NSFontAttributeName:[UIFont systemFontOfSize:31 weight:UIFontWeightBold], NSForegroundColorAttributeName:MSPrimaryColor()};
++        NSDictionary *title = @{NSFontAttributeName:[UIFont ms_systemFontOfSize:31 weight:UIFontWeightBold], NSForegroundColorAttributeName:MSPrimaryColor()};
+diff --git a/Sources/MSTorBoxSetupViewController.m b/Sources/MSTorBoxSetupViewController.m
+index 7d897bb..d341b1d 100644
+--- a/Sources/MSTorBoxSetupViewController.m
++++ b/Sources/MSTorBoxSetupViewController.m
+@@ -4,0 +5 @@
++#import "MSCompat.h"
+@@ -64 +65 @@
+-    else [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://torbox.app/settings"] options:@{} completionHandler:nil];
++    else MSOpenURL([NSURL URLWithString:@"https://torbox.app/settings"]);
+diff --git a/Sources/MSVLCPlaybackViewController.m b/Sources/MSVLCPlaybackViewController.m
+index 1258287..dfefbc9 100644
+--- a/Sources/MSVLCPlaybackViewController.m
++++ b/Sources/MSVLCPlaybackViewController.m
+@@ -14,0 +15 @@
++#import "MSCompat.h"
+@@ -77 +78 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    retirement.deadline=[NSTimer scheduledTimerWithTimeInterval:8 repeats:NO block:^(NSTimer *timer) {
++    retirement.deadline=MSScheduledTimerWithBlock(8, NO, ^(NSTimer *timer) {
+@@ -82 +83 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    }];
++    });
+@@ -200 +201 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
++    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:@"UIAccessibilityVoiceOverStatusChanged" object:nil];
+@@ -293 +294 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    __weak typeof(self) weakSelf = self; self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer) {
++    __weak typeof(self) weakSelf = self; self.hideTimer = MSScheduledTimerWithBlock(4, NO, ^(NSTimer *timer) {
+@@ -299 +300 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    }];
++    });
+@@ -309 +310 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    VLCMedia *input=[VLCMedia mediaWithURL:self.media.streamURL]; [input addOption:@":network-caching=1500"];
++    VLCMedia *input=[VLCMedia mediaWithURL:self.media.streamURL]; [input addOptions:@{@"network-caching": @"1500"}];
+@@ -315 +316 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    self.captionParseTimer=[NSTimer scheduledTimerWithTimeInterval:3 repeats:NO block:^(NSTimer *timer) {
++    self.captionParseTimer=MSScheduledTimerWithBlock(3, NO, ^(NSTimer *timer) {
+@@ -318 +319 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    }];
++    });
+@@ -337 +338 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    input.delegate=nil; self.pendingCaptionMedia=nil; [input parseStop];
++    input.delegate=nil; self.pendingCaptionMedia=nil;
+@@ -345 +346,3 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    if (![audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&error] || ![audio setActive:YES error:&error]) { [self fail:@"Audio could not start. Retry when the iPad is ready." code:1]; return; }
++    BOOL audioConfigured = [audio setCategory:AVAudioSessionCategoryPlayback error:&error];
++    if (audioConfigured) audioConfigured = [audio setMode:AVAudioSessionModeMoviePlayback error:&error];
++    if (!audioConfigured || ![audio setActive:YES error:&error]) { [self fail:@"Audio could not start. Retry when the iPad is ready." code:1]; return; }
+@@ -352 +355 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    self.player.libraryInstance.loggers=nil; self.player.delegate=self; self.player.drawable=self.videoView;
++    self.player.delegate=self; self.player.drawable=self.videoView;
+@@ -360 +363 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    self.startupTimer=[NSTimer scheduledTimerWithTimeInterval:30 repeats:NO block:^(NSTimer *timer) { typeof(self) self=weakSelf; if (!self || self.startupTimer!=timer || self.generation!=generation || self.ready) return; [self fail:@"Video did not start within 30 seconds. Retry playback or return with Done." code:2]; }];
++    self.startupTimer=MSScheduledTimerWithBlock(30, NO, ^(NSTimer *timer) { typeof(self) self=weakSelf; if (!self || self.startupTimer!=timer || self.generation!=generation || self.ready) return; [self fail:@"Video did not start within 30 seconds. Retry playback or return with Done." code:2]; });
+@@ -382 +385 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    BOOL producingVideo = self.player.isPlaying && self.player.hasVideoOut && self.currentTime > 0 && self.player.media.statistics.displayedPictures > 0;
++    BOOL producingVideo = self.player.isPlaying && self.player.hasVideoOut && self.currentTime > 0 && self.player.media.numberOfDisplayedPictures > 0;
+@@ -392 +395 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    self.tickTimer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) { typeof(self) self=weakSelf; if(self && self.tickTimer==timer && self.generation==generation)[self tick]; }];
++    self.tickTimer=MSScheduledTimerWithBlock(0.5, YES, ^(NSTimer *timer) { typeof(self) self=weakSelf; if(self && self.tickTimer==timer && self.generation==generation)[self tick]; });
+@@ -408 +411 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    self.sourceAdvanceSeconds=0; self.sourceObservationStartedAt=self.lastAdvanceTime; self.lastDisplayedPictures=self.player.media.statistics.displayedPictures;
++    self.sourceAdvanceSeconds=0; self.sourceObservationStartedAt=self.lastAdvanceTime; self.lastDisplayedPictures=self.player.media.numberOfDisplayedPictures;
+@@ -431 +434 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    NSInteger pictures=self.player.media.statistics.displayedPictures;
++    NSInteger pictures=self.player.media.numberOfDisplayedPictures;
+@@ -480 +483 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-        self.sourceAdvanceSeconds=0;self.sourceObservationStartedAt=self.lastAdvanceTime;self.lastDisplayedPictures=self.player.media.statistics.displayedPictures;
++        self.sourceAdvanceSeconds=0;self.sourceObservationStartedAt=self.lastAdvanceTime;self.lastDisplayedPictures=self.player.media.numberOfDisplayedPictures;
+@@ -549 +552 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-        VLCMediaStats stats=self.player.media.statistics; report[@"decodedVideo"]=@(stats.decodedVideo); report[@"displayedPictures"]=@(stats.displayedPictures); report[@"lostPictures"]=@(stats.lostPictures); report[@"decodedAudio"]=@(stats.decodedAudio); report[@"playedAudioBuffers"]=@(stats.playedAudioBuffers); report[@"videoWidth"]=@(self.player.videoSize.width); report[@"videoHeight"]=@(self.player.videoSize.height);
++        VLCMedia *media=self.player.media; report[@"decodedVideo"]=@(media.numberOfDecodedVideoBlocks); report[@"displayedPictures"]=@(media.numberOfDisplayedPictures); report[@"lostPictures"]=@(media.numberOfLostPictures); report[@"decodedAudio"]=@(media.numberOfDecodedAudioBlocks); report[@"playedAudioBuffers"]=@(media.numberOfPlayedAudioBuffers); report[@"videoWidth"]=@(self.player.videoSize.width); report[@"videoHeight"]=@(self.player.videoSize.height);
+@@ -560 +563 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
+-    VLCMedia *pending=self.pendingCaptionMedia; self.pendingCaptionMedia=nil; if(pending) { pending.delegate=nil; [pending parseStop]; self.captionMetadataStatus=4; }
++    VLCMedia *pending=self.pendingCaptionMedia; self.pendingCaptionMedia=nil; if(pending) { pending.delegate=nil; self.captionMetadataStatus=4; }

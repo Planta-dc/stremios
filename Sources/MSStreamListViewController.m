@@ -11,6 +11,7 @@
 #import "MSPlaybackRouting.h"
 #import "MSPlaybackSourceResolver.h"
 #import <math.h>
+#import "MSCompat.h"
 static NSString *const MSProviderFilterKey = @"MiniStream.sourceFilter.provider";
 static NSString *const MSResolutionFilterKey = @"MiniStream.sourceFilter.resolution";
 static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compatible";

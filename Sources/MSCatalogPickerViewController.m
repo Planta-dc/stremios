@@ -1,5 +1,6 @@
 #import "MSCatalogPickerViewController.h"
 #import "MSTheme.h"
+#import "MSCompat.h"
 
 @interface MSOutsideDismissNavigationController () <UIGestureRecognizerDelegate>
 @property(nonatomic,strong) UITapGestureRecognizer *outsideDismissTap;
@@ -97,7 +98,8 @@ static MSSettingsCell *MSCatalogChoiceCell(UITableView *table, NSString *title, 
     [super viewDidLoad];self.options=self.extra.options;self.definesPresentationContext=YES;
     if(self.extra.options.count>20){
         self.search=[[UISearchController alloc]initWithSearchResultsController:nil];self.search.searchResultsUpdater=self;self.search.obscuresBackgroundDuringPresentation=NO;
-        self.search.searchBar.placeholder=[@"Find " stringByAppendingString:self.title.lowercaseString];self.search.searchBar.barStyle=UIBarStyleBlack;self.navigationItem.searchController=self.search;self.navigationItem.hidesSearchBarWhenScrolling=NO;
+        self.search.searchBar.placeholder=[@"Find " stringByAppendingString:self.title.lowercaseString];self.search.searchBar.barStyle=UIBarStyleBlack;
+        self.navigationItem.titleView=self.search.searchBar;
     }
 }
 - (void)updateSearchResultsForSearchController:(UISearchController *)controller {

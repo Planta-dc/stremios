@@ -12,6 +12,7 @@
 #import <AVKit/AVKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <math.h>
+#import "MSCompat.h"
 
 static void *MSItemStatusContext = &MSItemStatusContext;
 static void *MSItemDurationContext = &MSItemDurationContext;
@@ -29,11 +30,24 @@ static NSString *MSSafeErrorDomain(NSString *domain) {
     return @"OtherErrorDomain";
 }
 
-static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
-    if ([reason isEqualToString:AVPlayerWaitingToMinimizeStallsReason]) return @"minimize-stalls";
-    if ([reason isEqualToString:AVPlayerWaitingWhileEvaluatingBufferingRateReason]) return @"evaluating-buffer";
-    if ([reason isEqualToString:AVPlayerWaitingWithNoItemToPlayReason]) return @"no-item";
-    return reason ? @"other" : @"none";
+static void MSSetPreferredMaximumResolution(AVPlayerItem *item, CGSize size) {
+    // preferredMaximumResolution is iOS 11+. Use NSInvocation so older systems
+    // skip it without an availability thunk that needs compiler-rt on iOS 8.
+    SEL selector = NSSelectorFromString(@"setPreferredMaximumResolution:");
+    if (![item respondsToSelector:selector]) return;
+    NSMethodSignature *signature = [item methodSignatureForSelector:selector];
+    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+    invocation.target = item; invocation.selector = selector;
+    [invocation setArgument:&size atIndex:2]; [invocation invoke];
+}
+static NSString *MSSafeWaitingReason(NSString *reason) {
+    // The AVPlayerWaitingReason constants are iOS 10+. Match their stable raw
+    // values on newer systems and report none on iOS 8/9.
+    if (![reason isKindOfClass:NSString.class] || !reason.length) return @"none";
+    if ([reason rangeOfString:@"MinimizeStalls"].location != NSNotFound) return @"minimize-stalls";
+    if ([reason rangeOfString:@"EvaluatingBufferingRate"].location != NSNotFound) return @"evaluating-buffer";
+    if ([reason rangeOfString:@"NoItemToPlay"].location != NSNotFound) return @"no-item";
+    return @"other";
 }
 
 @interface MSPlaybackViewController () <UIGestureRecognizerDelegate, UIPopoverPresentationControllerDelegate>
@@ -44,6 +58,8 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
 @property (nonatomic) BOOL observingDuration;
 @property (nonatomic) BOOL observingPlayer;
 @property (nonatomic) BOOL observingTimeControl;
+@property (nonatomic) BOOL observingRate;
+@property (nonatomic) BOOL observingLikelyToKeepUp;
 @property (nonatomic) BOOL ownsAudioSession;
 @property (nonatomic, strong) NSObject *audioSessionToken;
 @property (nonatomic) BOOL mediaServicesUnavailable;
@@ -133,7 +149,9 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     [center addObserver:self selector:@selector(audioRouteChanged:) name:AVAudioSessionRouteChangeNotification object:nil];
     [center addObserver:self selector:@selector(mediaServicesLost:) name:AVAudioSessionMediaServicesWereLostNotification object:nil];
     [center addObserver:self selector:@selector(mediaServicesReset:) name:AVAudioSessionMediaServicesWereResetNotification object:nil];
-    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
+    // The iOS 11 notification spelling is the same string; the old spelling is
+    // used as a literal so the symbol is not weak-linked on iOS 8.
+    [center addObserver:self selector:@selector(voiceOverStatusChanged:) name:@"UIAccessibilityVoiceOverStatusChanged" object:nil];
     [self updateTransportControls];
 }
 - (void)viewDidAppear:(BOOL)animated {
@@ -213,12 +231,12 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     [self.hideTimer invalidate];self.hideTimer=nil;
     if(!self.controlsVisible||!self.readyPlaybackStarted||self.player.timeControlStatus!=AVPlayerTimeControlStatusPlaying||self.scrubbing||self.userSeekPending||self.presentedViewController||!self.statusPanel.hidden||[self voiceOverIsRunning])return;
     __weak typeof(self) weakSelf=self;
-    self.hideTimer=[NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer){
+    self.hideTimer=MSScheduledTimerWithBlock(4, NO, ^(NSTimer *timer){
         typeof(self) self=weakSelf;if(!self||self.hideTimer!=timer)return;self.hideTimer=nil;
         if([self voiceOverIsRunning]){[self setControlsVisible:YES];return;}
         if(!self.readyPlaybackStarted||self.player.timeControlStatus!=AVPlayerTimeControlStatusPlaying||self.scrubbing||self.userSeekPending||self.presentedViewController||!self.statusPanel.hidden)return;
         [self setControlsVisible:NO];
-    }];
+    });
 }
 - (void)updateStatusAppearance {
     self.statusLabel.numberOfLines=self.statusLabel.text.length<=48?1:0;
@@ -289,7 +307,8 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     NSError *audioError = nil;
     AVAudioSession *audio = AVAudioSession.sharedInstance;
     NSUInteger activationGeneration = self.playbackGeneration;
-    BOOL configured = [audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&audioError];
+    BOOL configured = [audio setCategory:AVAudioSessionCategoryPlayback error:&audioError];
+    if (configured) configured = [audio setMode:AVAudioSessionModeMoviePlayback error:&audioError];
     if (self.closing || self.mediaServicesUnavailable || self.playbackGeneration != activationGeneration) return;
     BOOL activated = configured && [audio setActive:YES error:&audioError];
     NSObject *activationToken = activated ? MSClaimAudioSession() : nil;
@@ -312,8 +331,13 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     // This network path is still reached only after explicit Play.
     self.item = [AVPlayerItem playerItemWithURL:self.media.streamURL];
     NSString *quality = MSPlaybackPreferences.sharedPreferences.playbackQuality;
-    if ([quality isEqual:@"720p"]) { self.item.preferredMaximumResolution = CGSizeMake(1280, 720); self.item.preferredPeakBitRate = 2200000; }
-    else if ([quality isEqual:@"1080p"]) { self.item.preferredMaximumResolution = CGSizeMake(1920, 1080); self.item.preferredPeakBitRate = 5000000; }
+    if ([quality isEqual:@"720p"]) {
+        MSSetPreferredMaximumResolution(self.item, CGSizeMake(1280, 720));
+        self.item.preferredPeakBitRate = 2200000;
+    } else if ([quality isEqual:@"1080p"]) {
+        MSSetPreferredMaximumResolution(self.item, CGSizeMake(1920, 1080));
+        self.item.preferredPeakBitRate = 5000000;
+    }
     // These are adaptive-stream preferences; fixed files are never transcoded here.
     self.player = [AVPlayer playerWithPlayerItem:self.item];
     // Priming must not play audio from the beginning before a saved-position seek.
@@ -332,8 +356,17 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     self.observingDuration = YES;
     [self.player addObserver:self forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:MSPlayerStatusContext];
     self.observingPlayer = YES;
-    [self.player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
-    self.observingTimeControl = YES;
+    if ([self.player respondsToSelector:NSSelectorFromString(@"timeControlStatus")]) {
+        [self.player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
+        self.observingTimeControl = YES;
+    } else {
+        // iOS 8/9 has no timeControlStatus KVO. Rate and buffer state provide
+        // the same pause/waiting/playing transitions.
+        [self.player addObserver:self forKeyPath:@"rate" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
+        self.observingRate = YES;
+        [self.item addObserver:self forKeyPath:@"playbackLikelyToKeepUp" options:NSKeyValueObservingOptionNew context:MSPlayerTimeControlContext];
+        self.observingLikelyToKeepUp = YES;
+    }
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(playbackEnded:) name:AVPlayerItemDidPlayToEndTimeNotification object:self.item];
     [center addObserver:self selector:@selector(playbackFailed:) name:AVPlayerItemFailedToPlayToEndTimeNotification object:self.item];
@@ -373,7 +406,7 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
         AVPlayer *observedPlayer = object;
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf handlePlayerStatus:observedPlayer]; });
     } else if (context == MSPlayerTimeControlContext) {
-        AVPlayer *observedPlayer = object;
+        AVPlayer *observedPlayer = [object isKindOfClass:AVPlayer.class] ? object : (object == self.item ? self.player : nil);
         dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf handleTimeControl:observedPlayer]; });
     } else {
         [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
@@ -513,7 +546,7 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     __weak AVPlayerItem *expectedItem = self.item;
     NSTimeInterval anchor = MAX(self.bufferingBeganAt, self.lastPlaybackProgressAt);
     NSTimeInterval wait = anchor > 0 ? MAX(1, 30 - (NSProcessInfo.processInfo.systemUptime - anchor)) : 30;
-    self.bufferingTimer = [NSTimer timerWithTimeInterval:wait repeats:NO block:^(NSTimer *timer) {
+    self.bufferingTimer = MSTimerWithBlock(wait, NO, ^(NSTimer *timer) {
         typeof(self) self = weakSelf;
         if (!self || self.bufferingTimer != timer) return;
         self.bufferingTimer = nil;
@@ -534,7 +567,7 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
         [self.retryButton setTitle:@"Retry playback" forState:UIControlStateNormal];
         self.retryButton.hidden = NO;
         [self recordStage:@"buffering-retry-offered"];
-    }];
+    });
     [NSRunLoop.mainRunLoop addTimer:self.bufferingTimer forMode:NSRunLoopCommonModes];
 }
 - (void)cancelBufferingDeadline {
@@ -547,7 +580,7 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     NSUInteger generation = self.playbackGeneration;
     __weak typeof(self) weakSelf = self;
     __weak AVPlayerItem *expectedItem = self.item;
-    self.startupTimer = [NSTimer timerWithTimeInterval:30 repeats:NO block:^(NSTimer *timer) {
+    self.startupTimer = MSTimerWithBlock(30, NO, ^(NSTimer *timer) {
         typeof(self) self = weakSelf;
         if (!self || timer != self.startupTimer || !self.startupPending || self.closing || self.playbackGeneration != generation || self.item != expectedItem) return;
         // Playback may have started before its queued KVO callback runs.
@@ -560,7 +593,7 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
             return;
         }
         [self failAtStage:@"startup-timeout" message:@"Video did not start within 30 seconds. Retry playback or return with Done." error:nil];
-    }];
+    });
     [NSRunLoop.mainRunLoop addTimer:self.startupTimer forMode:NSRunLoopCommonModes];
 }
 - (void)invalidateStartupDeadline {
@@ -806,7 +839,7 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     [self setControlsVisible:YES];[self.hideTimer invalidate];self.hideTimer=nil;
     AVPlayerItem *item = self.item; NSUInteger generation = self.playbackGeneration;
     UIAlertController *picker = [UIAlertController alertControllerWithTitle:@"Audio track" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    AVMediaSelectionOption *selected = [item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:self.audioGroup];
+    AVMediaSelectionOption *selected = [item selectedMediaOptionInMediaSelectionGroup:self.audioGroup];
     __weak typeof(self) weakSelf = self;
     for (AVMediaSelectionOption *option in self.audioOptions) {
         NSString *name = option.displayName.length ? option.displayName : @"Audio track";
@@ -854,7 +887,9 @@ static NSString *MSSafeWaitingReason(AVPlayerWaitingReason reason) {
     self.observingDuration = NO;
     if (self.observingPlayer && self.player) [self.player removeObserver:self forKeyPath:@"status" context:MSPlayerStatusContext];
     if (self.observingTimeControl && self.player) [self.player removeObserver:self forKeyPath:@"timeControlStatus" context:MSPlayerTimeControlContext];
-    self.observingPlayer = NO; self.observingTimeControl = NO;
+    if (self.observingRate && self.player) [self.player removeObserver:self forKeyPath:@"rate" context:MSPlayerTimeControlContext];
+    if (self.observingLikelyToKeepUp && self.item) [self.item removeObserver:self forKeyPath:@"playbackLikelyToKeepUp" context:MSPlayerTimeControlContext];
+    self.observingPlayer = NO; self.observingTimeControl = NO; self.observingRate = NO; self.observingLikelyToKeepUp = NO;
     if (self.item) {
         [NSNotificationCenter.defaultCenter removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:self.item];
         [NSNotificationCenter.defaultCenter removeObserver:self name:AVPlayerItemFailedToPlayToEndTimeNotification object:self.item];

@@ -3,6 +3,7 @@
 #import "MSMedia.h"
 #import "MSTheme.h"
 #import "MSLibraryStore.h"
+#import "MSCompat.h"
 
 @interface MSDetailViewController ()
 @property (nonatomic, strong) MSMedia *media;

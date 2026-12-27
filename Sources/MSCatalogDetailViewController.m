@@ -5,6 +5,7 @@
 #import "MSPlayerControls.h"
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
+#import "MSCompat.h"
 
 // Sample a tiny bitmap only when artwork changes. A restrained dark tint keeps
 // the backdrop continuous through the page without blur or per-frame work.
@@ -107,12 +108,11 @@ static UIColor *MSBackdropColor(UIImage *image) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.edgesForExtendedLayout=UIRectEdgeAll;self.extendedLayoutIncludesOpaqueBars=YES;
-    self.tableView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+    self.tableView.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever; self.automaticallyAdjustsScrollViewInsets=NO;
     self.backNavigationButton=[self navigationButtonWithIcon:@"nav-back" label:@"Back" action:@selector(goBack)];
     self.saveNavigationButton=[self navigationButtonWithIcon:@"save" label:@"Save to favorites" action:@selector(toggleFavorite)];
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithCustomView:self.backNavigationButton];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithCustomView:self.saveNavigationButton];
-    if(@available(iOS 13.0,*)){UINavigationBarAppearance *appearance=[UINavigationBarAppearance new];[appearance configureWithTransparentBackground];self.navigationItem.standardAppearance=appearance;self.navigationItem.compactAppearance=appearance;self.navigationItem.scrollEdgeAppearance=appearance;if(@available(iOS 15.0,*))self.navigationItem.compactScrollEdgeAppearance=appearance;}
 
     self.tableView.backgroundColor = MSBackgroundColor(); self.tableView.separatorColor = MSSurfaceColor();
     self.tableView.rowHeight = UITableViewAutomaticDimension; self.tableView.estimatedRowHeight = 72; self.tableView.separatorInset = UIEdgeInsetsMake(0,20,0,20); self.tableView.cellLayoutMarginsFollowReadableWidth = YES; self.tableView.tableFooterView = [UIView new];
@@ -205,15 +205,17 @@ static UIColor *MSBackdropColor(UIImage *image) {
     if (self.contentRevealed || self.revealDeadline || !self.visible || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     self.header.hidden = YES; self.header.accessibilityElementsHidden = YES;
     self.tableView.scrollEnabled = NO; self.tableView.backgroundView = self.loadingView;
-    __weak typeof(self) weakSelf = self;
     // Cached metadata/artwork can settle before a spinner ever becomes visible.
-    self.spinnerDelay = [NSTimer scheduledTimerWithTimeInterval:0.12 repeats:NO block:^(NSTimer *timer) {
-        (void)timer; typeof(self) self = weakSelf; self.spinnerDelay = nil;
-        if (self.visible && !self.contentRevealed) [self.loadingSpinner startAnimating];
-    }];
-    self.revealDeadline = [NSTimer scheduledTimerWithTimeInterval:4 repeats:NO block:^(NSTimer *timer) {
-        (void)timer; [weakSelf initialRevealExpired];
-    }];
+    // NSTimer's block API is iOS 10+, so these use the classic target/selector form.
+    self.spinnerDelay = [NSTimer scheduledTimerWithTimeInterval:0.12 target:self selector:@selector(spinnerDelayElapsed:) userInfo:nil repeats:NO];
+    self.revealDeadline = [NSTimer scheduledTimerWithTimeInterval:4 target:self selector:@selector(revealDeadlineElapsed:) userInfo:nil repeats:NO];
+}
+- (void)spinnerDelayElapsed:(NSTimer *)timer {
+    (void)timer; self.spinnerDelay = nil;
+    if (self.visible && !self.contentRevealed) [self.loadingSpinner startAnimating];
+}
+- (void)revealDeadlineElapsed:(NSTimer *)timer {
+    (void)timer; [self initialRevealExpired];
 }
 - (void)revealIfReady {
     if (self.contentRevealed || !self.visible || (!self.loaded && !self.failed)) return;
@@ -468,7 +470,7 @@ static UIColor *MSBackdropColor(UIImage *image) {
     // never turns into a side card or stretches to fill a landscape frame.
     CGFloat artHeight=hasArtwork ? MIN(720,MAX(180,width/MAX(0.1,ratio))) : 0;
     if (ratio<1.1) artHeight=MIN(480,MAX(320,self.tableView.bounds.size.height*0.5));
-    CGFloat minimumTitleY=MAX(24,self.tableView.safeAreaInsets.top+20);
+    CGFloat minimumTitleY=MAX(24,self.topLayoutGuide.length+20);
     CGFloat titleY=hasArtwork ? artHeight+12 : minimumTitleY;
     if (hasArtwork && !largeText) {
         CGFloat available=self.tableView.bounds.size.height-self.tableView.adjustedContentInset.top-self.tableView.adjustedContentInset.bottom;
@@ -489,9 +491,9 @@ static UIColor *MSBackdropColor(UIImage *image) {
     self.sizingHeader=NO;
 }
 - (void)updateArtworkInsets {
-    UIEdgeInsets inset=UIEdgeInsetsMake(0,0,self.tableView.safeAreaInsets.bottom,0);
+    UIEdgeInsets inset=UIEdgeInsetsMake(0,0,self.bottomLayoutGuide.length,0);
     if(!UIEdgeInsetsEqualToEdgeInsets(self.tableView.contentInset,inset))self.tableView.contentInset=inset;
-    self.tableView.scrollIndicatorInsets=UIEdgeInsetsMake(self.tableView.safeAreaInsets.top,0,inset.bottom,0);
+    self.tableView.scrollIndicatorInsets=UIEdgeInsetsMake(self.topLayoutGuide.length,0,inset.bottom,0);
 }
 - (void)viewSafeAreaInsetsDidChange { [super viewSafeAreaInsetsDidChange];[self updateArtworkInsets];[self sizeHeader]; }
 - (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews];[self updateArtworkInsets];[self sizeHeader]; }

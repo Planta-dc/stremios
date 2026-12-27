@@ -7,6 +7,7 @@
 #import "MSSubtitleSettingsViewController.h"
 #import "MSLibraryStore.h"
 #import <math.h>
+#import "MSCompat.h"
 
 static const NSUInteger MSSubtitleProviderLimit = 8;
 static const NSUInteger MSSubtitleChoiceLimit = 200;
@@ -201,7 +202,7 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
         _providerChoices = [NSMutableDictionary dictionary]; _choices = @[]; _sourceChoices = @[]; _embeddedOptions = @[];
         _label = [UILabel new]; _label.translatesAutoresizingMaskIntoConstraints = NO;
         _label.textColor = UIColor.whiteColor; _label.backgroundColor = [UIColor colorWithWhite:0 alpha:0.8];
-        _label.font = [UIFont systemFontOfSize:25 weight:UIFontWeightSemibold]; _label.textAlignment = NSTextAlignmentCenter;
+        _label.font = [UIFont ms_systemFontOfSize:25 weight:UIFontWeightSemibold]; _label.textAlignment = NSTextAlignmentCenter;
         _label.numberOfLines = 4; _label.lineBreakMode = NSLineBreakByTruncatingTail;
         _label.userInteractionEnabled = NO; _label.hidden = YES;
         _label.layer.cornerRadius = 5; _label.clipsToBounds = YES;
@@ -241,7 +242,7 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
 - (BOOL)embeddedSelectedAtIndex:(NSUInteger)index {
     if (self.track || index >= [self embeddedChoiceCount]) return NO;
     if (self.usesPlaybackSource) return [self.sourceEmbeddedTracks[index][@"id"] integerValue] == [self.playbackSource subtitleSelectedEmbeddedTrackID];
-    return [self.item.currentMediaSelection selectedMediaOptionInMediaSelectionGroup:self.embeddedGroup] == self.embeddedOptions[index];
+    return [self.item selectedMediaOptionInMediaSelectionGroup:self.embeddedGroup] == self.embeddedOptions[index];
 }
 - (void)selectEmbeddedAtIndex:(NSUInteger)index {
     if (index >= [self embeddedChoiceCount]) return;
@@ -340,7 +341,7 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
     if (![self isCurrent] || !self.track || self.backgrounded) return;
     __weak typeof(self) weakSelf = self;
     if (self.usesPlaybackSource) {
-        self.clockTimer=[NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *timer){ (void)timer; [weakSelf updateText]; }];
+        self.clockTimer=MSTimerWithBlock(0.2, YES, ^(NSTimer *timer){ (void)timer; [weakSelf updateText]; });
         self.clockTimer.tolerance=0.02; [NSRunLoop.mainRunLoop addTimer:self.clockTimer forMode:NSRunLoopCommonModes];
     } else self.timeObserver = [self.player addPeriodicTimeObserverForInterval:CMTimeMake(1, 5) queue:dispatch_get_main_queue()
         usingBlock:^(CMTime time) { (void)time; [weakSelf updateText]; }];
@@ -636,10 +637,10 @@ static NSString *MSCaptionString(id value, NSUInteger limit) {
         if (!self.embeddedRestoreExpired) {
             if (!self.embeddedRestoreTimer) {
                 __weak typeof(self) weakSelf=self;
-                self.embeddedRestoreTimer=[NSTimer scheduledTimerWithTimeInterval:5 repeats:NO block:^(NSTimer *timer) {
+                self.embeddedRestoreTimer=MSScheduledTimerWithBlock(5, NO, ^(NSTimer *timer) {
                     typeof(self) self=weakSelf; if(!self || self.embeddedRestoreTimer!=timer)return;
                     self.embeddedRestoreTimer=nil; self.embeddedRestoreExpired=YES; [self tryRestoreSelection];
-                }];
+                });
             }
             return;
         }

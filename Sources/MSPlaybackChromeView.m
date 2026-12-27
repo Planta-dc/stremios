@@ -1,6 +1,7 @@
 #import "MSPlaybackChromeView.h"
 #import "MSTheme.h"
 #import "MSPlayerControls.h"
+#import "MSCompat.h"
 
 @interface MSPlaybackChromeView ()
 @property(nonatomic,weak) id actionTarget;
@@ -49,7 +50,7 @@
     UIStackView *top=[[UIStackView alloc] initWithArrangedSubviews:@[done,self.titleLabel,self.displayButton,self.audioButton,self.subtitleButton,self.fullscreenButton]];top.spacing=12;top.alignment=UIStackViewAlignmentCenter;
     self.playButton=[self icon:@"pause" label:@"Pause" selector:@selector(togglePlayback)];self.playButton.backgroundColor=MSAccentColor();self.playButton.tintColor=UIColor.blackColor;self.playButton.enabled=NO;
     self.backButton=[self icon:@"back" label:@"Back 15 seconds" selector:@selector(skipBackward)];self.forwardButton=[self icon:@"forward" label:@"Forward 15 seconds" selector:@selector(skipForward)];self.backButton.enabled=NO;self.forwardButton.enabled=NO;
-    self.timeLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.timeLabel.textAlignment=NSTextAlignmentRight;self.timeLabel.numberOfLines=1;self.timeLabel.text=@"0:00";self.timeLabel.font=[UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+    self.timeLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.timeLabel.textAlignment=NSTextAlignmentRight;self.timeLabel.numberOfLines=1;self.timeLabel.text=@"0:00";self.timeLabel.font=[UIFont ms_monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
     UIStackView *bottomRow=[[UIStackView alloc] initWithArrangedSubviews:@[self.backButton,self.playButton,self.forwardButton,self.timeLabel]];bottomRow.spacing=12;bottomRow.alignment=UIStackViewAlignmentCenter;
     self.seekSlider=[UISlider new];self.seekSlider.minimumValue=0;self.seekSlider.maximumValue=1;self.seekSlider.enabled=NO;self.seekSlider.tintColor=MSAccentColor();self.seekSlider.maximumTrackTintColor=[UIColor colorWithWhite:1 alpha:0.2];self.seekSlider.accessibilityLabel=@"Playback position";
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(14,14),NO,0);[UIColor.whiteColor setFill];[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(1,1,12,12)] fill];UIImage *thumb=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();[self.seekSlider setThumbImage:thumb forState:UIControlStateNormal];
@@ -65,7 +66,7 @@
     self.statusSpinner=[[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];self.statusSpinner.hidesWhenStopped=YES;self.statusSpinner.translatesAutoresizingMaskIntoConstraints=NO;[spinnerSlot addSubview:self.statusSpinner];
     [NSLayoutConstraint activateConstraints:@[[self.statusSpinner.centerXAnchor constraintEqualToAnchor:spinnerSlot.centerXAnchor],[self.statusSpinner.centerYAnchor constraintEqualToAnchor:spinnerSlot.centerYAnchor],[self.statusSpinner.widthAnchor constraintEqualToConstant:20],[self.statusSpinner.heightAnchor constraintEqualToConstant:20]]];
     [self.statusSpinner startAnimating];
-    self.statusLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.statusLabel.font=[UIFont systemFontOfSize:13 weight:UIFontWeightMedium];self.statusLabel.numberOfLines=1;self.statusLabel.text=@"Loading…";[self.statusLabel setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisHorizontal];
+    self.statusLabel=MSLabel(UIFontTextStyleFootnote,MSPrimaryColor());self.statusLabel.font=[UIFont ms_systemFontOfSize:13 weight:UIFontWeightMedium];self.statusLabel.numberOfLines=1;self.statusLabel.text=@"Loading…";[self.statusLabel setContentCompressionResistancePriority:999 forAxis:UILayoutConstraintAxisHorizontal];
     // Hiding the spinner must not remove its slot from the stack and move text.
     UIStackView *statusLine=[[UIStackView alloc] initWithArrangedSubviews:@[spinnerSlot,self.statusLabel]];statusLine.spacing=8;statusLine.alignment=UIStackViewAlignmentCenter;
     self.retryButton=MSButton(@"Retry",NO);self.retryButton.hidden=YES;[self.retryButton addTarget:self.actionTarget action:@selector(retryPlayback) forControlEvents:UIControlEventTouchUpInside];
@@ -73,7 +74,7 @@
     UIStackView *status=[[UIStackView alloc] initWithArrangedSubviews:@[statusLine,self.retryButton,self.nextButton]];status.axis=UILayoutConstraintAxisVertical;status.spacing=8;
     for(UIView *view in @[self.videoViewport,self.interactionView,self.subtitleOverlay,self.header,self.footer,self.statusPanel]){view.translatesAutoresizingMaskIntoConstraints=NO;[self addSubview:view];}
     for(NSArray *pair in @[@[top,self.header],@[bottom,self.footer],@[status,self.statusPanel]]){UIView *child=pair[0],*parent=pair[1];child.translatesAutoresizingMaskIntoConstraints=NO;[parent addSubview:child];[NSLayoutConstraint activateConstraints:@[[child.leadingAnchor constraintEqualToAnchor:parent.leadingAnchor constant:16],[child.trailingAnchor constraintEqualToAnchor:parent.trailingAnchor constant:-16],[child.topAnchor constraintEqualToAnchor:parent.safeAreaLayoutGuide.topAnchor constant:10],[child.bottomAnchor constraintEqualToAnchor:parent.safeAreaLayoutGuide.bottomAnchor constant:-10]]];}
-    UILayoutGuide *safe=self.safeAreaLayoutGuide;
+    MSLayoutGuide *safe=self.safeAreaLayoutGuide;
     self.statusBottom=[self.statusPanel.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-124];
     self.captionBottom=[self.subtitleOverlay.bottomAnchor constraintEqualToAnchor:self.videoViewport.bottomAnchor];self.captionTop=[self.subtitleOverlay.topAnchor constraintEqualToAnchor:self.videoViewport.topAnchor];
     [NSLayoutConstraint activateConstraints:@[

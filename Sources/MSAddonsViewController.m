@@ -5,6 +5,7 @@
 #import "MSTheme.h"
 #import "MSTorBoxSetupViewController.h"
 #import <math.h>
+#import "MSCompat.h"
 
 @interface MSAddonsViewController ()
 @property(nonatomic, strong) MSAddonStore *store;
@@ -217,7 +218,7 @@
     NSString *message=safe ? [NSString stringWithFormat:@"Open %@ to configure this add-on, then copy its install or manifest link and paste it here. Opening an existing configured link shares that configuration with its provider. Nothing is added until a working manifest is saved.",URL.host] : @"This add-on requires configuration. Use its provider's configuration page, then return and paste the configured manifest link. Nothing was added.";
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Configure add-on" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    if (safe) [alert addAction:[UIAlertAction actionWithTitle:@"Open configuration" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { [UIApplication.sharedApplication openURL:URL options:@{} completionHandler:nil]; }]];
+    if (safe) [alert addAction:[UIAlertAction actionWithTitle:@"Open configuration" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) { MSOpenURL(URL); }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)showError:(NSError *)error {

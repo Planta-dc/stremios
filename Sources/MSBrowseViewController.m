@@ -5,6 +5,7 @@
 #import "MSLibraryStore.h"
 #import "MSImageLoader.h"
 #import <math.h>
+#import "MSCompat.h"
 
 @interface MSPosterCell : UICollectionViewCell
 @property(nonatomic, strong) UIImageView *artwork;

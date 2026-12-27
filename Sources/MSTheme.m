@@ -2,6 +2,7 @@
 #import "MSColorPolicy.h"
 #import "MSPlaybackPreferences.h"
 #import <math.h>
+#import "MSCompat.h"
 
 UIColor *MSBackgroundColor(void) { return [UIColor colorWithRed:17.0/255 green:18.0/255 blue:23.0/255 alpha:1]; }
 UIColor *MSSurfaceColor(void) { return [UIColor colorWithRed:26.0/255 green:28.0/255 blue:36.0/255 alpha:1]; }
@@ -30,7 +31,7 @@ UIFont *MSSubtitleFont(MSPlaybackPreferences *preferences) {
     if ([preferences.fontFamily isEqual:@"arial"]) name=bold?@"Arial-BoldMT":@"ArialMT";
     if ([preferences.fontFamily isEqual:@"serif"]) name=bold?@"Georgia-Bold":@"Georgia";
     if ([preferences.fontFamily isEqual:@"monospace"]) name=bold?@"Menlo-Bold":@"Menlo-Regular";
-    return (name?[UIFont fontWithName:name size:preferences.subtitleFontSize]:nil) ?: [UIFont systemFontOfSize:preferences.subtitleFontSize weight:weight];
+    return (name?[UIFont fontWithName:name size:preferences.subtitleFontSize]:nil) ?: [UIFont ms_systemFontOfSize:preferences.subtitleFontSize weight:weight];
 }
 static BOOL MSSameColor(UIColor *a, UIColor *b) {
     CGFloat ar,ag,ab,aa,br,bg,bb,ba;
@@ -73,9 +74,9 @@ void MSSelectCustomAccentHex(NSString *hex) {
     UIColor *old=MSAccentColor(); [NSUserDefaults.standardUserDefaults setObject:safe forKey:@"MiniStream.appearance.customAccent"]; [NSUserDefaults.standardUserDefaults setObject:@"Custom" forKey:@"MiniStream.appearance.accent"]; MSApplyAccentChange(old);
 }
 UIFont *MSFont(UIFontTextStyle style, UIFontWeight weight) {
-    NSDictionary *sizes=@{UIFontTextStyleLargeTitle:@34,UIFontTextStyleTitle1:@28,UIFontTextStyleTitle2:@22,UIFontTextStyleTitle3:@20,UIFontTextStyleHeadline:@17,UIFontTextStyleBody:@17,UIFontTextStyleCallout:@16,UIFontTextStyleSubheadline:@15,UIFontTextStyleFootnote:@13,UIFontTextStyleCaption1:@12,UIFontTextStyleCaption2:@11};
-    UIFont *base=[UIFont systemFontOfSize:[sizes[style]?:@17 doubleValue] weight:weight];
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:base];
+    // iOS 8 has no UIFontMetrics; MSCompat picks a point size for the style
+    // and scales it for the current Dynamic Type category.
+    return MSFontForStyleWeight(style, weight, nil);
 }
 
 UILabel *MSLabel(UIFontTextStyle style, UIColor *color) {
@@ -170,9 +171,9 @@ UIImage *MSDemoArtwork(void) {
         [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(128, 109, 34, 125) cornerRadius:17] fill];
         [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(183, 90, 34, 145) cornerRadius:17] fill];
         [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(101, 189, 148, 124)] fill];
-        NSDictionary *tag = @{NSFontAttributeName:[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold], NSForegroundColorAttributeName:MSSecondaryColor(), NSKernAttributeName:@2};
+        NSDictionary *tag = @{NSFontAttributeName:[UIFont ms_systemFontOfSize:12 weight:UIFontWeightSemibold], NSForegroundColorAttributeName:MSSecondaryColor(), NSKernAttributeName:@2};
         [@"BLENDER OPEN MOVIE" drawAtPoint:CGPointMake(28, 365) withAttributes:tag];
-        NSDictionary *title = @{NSFontAttributeName:[UIFont systemFontOfSize:31 weight:UIFontWeightBold], NSForegroundColorAttributeName:MSPrimaryColor()};
+        NSDictionary *title = @{NSFontAttributeName:[UIFont ms_systemFontOfSize:31 weight:UIFontWeightBold], NSForegroundColorAttributeName:MSPrimaryColor()};
         [@"Big Buck Bunny" drawInRect:CGRectMake(26, 394, 310, 80) withAttributes:title];
         artwork = UIGraphicsGetImageFromCurrentImageContext();
         UIGraphicsEndImageContext();

@@ -63,8 +63,8 @@ Catalogs, filters and content come from your providers. Compatible metadata, sou
 
 | Device & media | Support |
 | :--- | :--- |
-| **Target** | arm64 iPads, iOS 12 and later. No iPhone build. |
-| **Tested** | iPad mini 2 · iOS 12.5.8 · AppSync installation. Other devices and stock-device signing remain unverified. |
+| **Target** | armv7, armv7s and arm64 iPads, iOS 8.0 and later. No iPhone build. |
+| **Tested** | The original app was tested on an iPad mini 2 · iOS 12.5.8. This iOS 8 port is not yet tested on an iOS 8 device. |
 | **Recommended on mini 2** | 720p or 1080p H.264. HEVC, AV1 and 4K/HDR are outside the intended playback path. |
 
 <details>
@@ -79,57 +79,25 @@ Catalogs, filters and content come from your providers. Compatible metadata, sou
 
 ## Build
 
-Requires macOS, **full Xcode with iOS platform support**, Python 3.9+ and Git. Complete Xcode's first-launch setup; Command Line Tools alone are insufficient.
+The easiest way to build is **GitHub Actions**. Open **Actions → Build StremIOS (iOS 8.0) → Run workflow**, choose the architecture set and package format, then download the `.ipa` or `.deb` from **Artifacts**. GitHub installs Theos, the Linux iOS toolchain, the iPhoneOS SDK and MobileVLCKit 3.1.5 for you. No Mac is needed.
+
+For a local Linux build, see [docs/IOS8-PORT.md](docs/IOS8-PORT.md). In short:
 
 ```sh
-git clone https://github.com/siiddhantt/stremios.git
-cd stremios
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-python3 Vendor/MobileVLCKit/fetch-vlckit.py --sources
-MS_LAUNCH_MODE=static-ipad12 ./scripts/build.sh
+export THEOS=/path/to/theos
+export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+./scripts/prepare-vlckit-ios8.sh
+make package DEPLOYMENT_TARGET=8.0 ARCHS="armv7 armv7s arm64" PACKAGE_FORMAT=ipa FINALPACKAGE=1
 ```
 
-Output: `build/StremIOS-iOS12.ipa`. Dependencies: `.cache/vlckit/`.
+Output: `packages/`. The build **pseudo-signs** the app for jailbroken devices. Stock iPads need valid Apple signing and provisioning. The app requests no root, JIT or debugger entitlements.
 
-The script **ad-hoc signs** the app for jailbroken devices. Stock iPads need valid Apple signing and provisioning, which this script does not provide. The app requests no root, JIT or debugger entitlements.
-
-<details>
-<summary>Build options and checks</summary>
-
-The static launch option supports all four orientations, but disables Split View and Slide Over. Omit `MS_LAUNCH_MODE` for the default storyboard launch path.
-
-```sh
-python3 tests/validate_project.py --require-sdk
-python3 tests/test_launch_assets.py
-```
-
-These are host checks, not device playback tests. Pass `--fixtures-only` to validate offline protocol fixtures, or `--app /path/to/StremIOS.app` to inspect a build.
-
-For custom locations:
-
-```sh
-python3 Vendor/MobileVLCKit/fetch-vlckit.py --cache /absolute/cache --sources
-MS_VLCKIT_FRAMEWORK=/absolute/cache/arm64/MobileVLCKit.framework \
-  MS_LAUNCH_MODE=static-ipad12 ./scripts/build.sh /absolute/build-output
-```
-
-Generate a rootful Debian package and static Sileo repository:
-
-```sh
-python3 scripts/package-deb.py --ipa build/StremIOS-iOS12.ipa \
-  --output build/sileo-repo --base-url https://example.com/repo/ \
-  --version '0.8.3~beta1' --extra-notices Resources/ThirdPartyNotices.txt \
-  --source-instructions Vendor/MobileVLCKit/SOURCE-AND-RELINKING.txt
-```
-
-Use a new output directory and your final HTTPS address. This creates files locally; it does not install or publish them. Run `python3 packaging/test_package.py` to check the packaging logic.
-
-</details>
+The workflow checks the built slices, minimum iOS version, iPad metadata, icons, launch images, linked VLC playback engine and WebP decoder. These checks do not run the app on an iPad.
 
 ## Privacy & license
 
 History and preferences stay local. Configured add-on links may contain credentials; they are stored with iOS Complete Data Protection and excluded from backups. Privileged jailbreak software can still access app data. When [reporting a bug](https://github.com/siiddhantt/stremios/issues), include your device, iOS version and media format—never keys or private stream URLs.
 
-App code: **[MIT](LICENSE)**, © Siddhant Rai. MobileVLCKit 3.7.4 and other dependencies retain their own licenses. Releases include dependency sources and notices; see the [dependency recipe](Vendor/MobileVLCKit/BUILDING.txt) for rebuilding and replacing the playback library, and [third-party notices](Resources/ThirdPartyNotices.txt) for attribution.
+App code: **[MIT](LICENSE)**, © Siddhant Rai. MobileVLCKit 3.1.5 and other dependencies retain their own licenses. See [third-party notices](Resources/ThirdPartyNotices.txt) for attribution and [docs/IOS8-PORT.md](docs/IOS8-PORT.md) for the iOS 8 build.
 
 <p align="center"><sub>Independent project, unaffiliated with Stremio. Title artwork belongs to its respective owners.</sub></p>

@@ -7,13 +7,13 @@
 #import "MSTheme.h"
 #import "MSPlayerControls.h"
 #import <math.h>
+#import "MSCompat.h"
 
 // Use the same local traits for layout and text. Per-controller accessibility
 // overrides (and split/rotation updates) must not measure the global category.
 static UIFont *MSCatalogTextFont(UIFontTextStyle style, UITraitCollection *traits) {
     BOOL headline=[style isEqualToString:UIFontTextStyleHeadline];
-    UIFont *base=[UIFont systemFontOfSize:headline?17:13 weight:headline?UIFontWeightSemibold:UIFontWeightRegular];
-    return [[UIFontMetrics metricsForTextStyle:style] scaledFontForFont:base compatibleWithTraitCollection:traits];
+    return MSFontForStyleWeight(style, headline?UIFontWeightSemibold:UIFontWeightRegular, traits);
 }
 
 @interface MSCatalogPosterCell : UICollectionViewCell
@@ -72,7 +72,7 @@ static UIFont *MSCatalogTextFont(UIFontTextStyle style, UITraitCollection *trait
 @end
 
 static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
-    return [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline] scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold] compatibleWithTraitCollection:traits];
+    return MSFontForStyleWeight(UIFontTextStyleSubheadline, UIFontWeightSemibold, traits);
 }
 
 // Two real buttons retain visible labels and separate VoiceOver targets. The
@@ -161,6 +161,14 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
 @end
 
 @implementation MSCatalogViewController
+- (void)scrollViewDidScroll:(UIScrollView *)scrollView {
+    // UICollectionView does not drive UIRefreshControl on iOS 8, so start the
+    // same control when the user pulls the catalog down far enough.
+    if (!self.refreshControl.isRefreshing && scrollView.isDragging && scrollView.contentOffset.y < -scrollView.contentInset.top - 60) {
+        [self.refreshControl beginRefreshing];
+        [self refreshCatalog];
+    }
+}
 - (instancetype)initWithCatalogClient:(MSCatalogClient *)client demoCatalog:(NSArray<MSMedia *> *)demo videoSelection:(MSVideoSelection)selection {
     if((self=[super init])) {
         (void)demo;_client=client;_selection=[selection copy];_query=@"";_filterValues=@{};_availableCatalogs=@[];
@@ -173,7 +181,9 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
     [super viewDidLoad];self.view.backgroundColor=MSBackgroundColor();self.definesPresentationContext=YES;
     self.searchController=[[UISearchController alloc]initWithSearchResultsController:nil];self.searchController.searchResultsUpdater=self;self.searchController.searchBar.delegate=self;
     self.searchController.obscuresBackgroundDuringPresentation=NO;self.searchController.searchBar.barStyle=UIBarStyleBlack;self.searchController.searchBar.tintColor=MSAccentColor();
-    self.navigationItem.searchController=self.searchController;self.navigationItem.hidesSearchBarWhenScrolling=NO;
+    // UINavigationItem.searchController arrived in iOS 11. On iOS 8 the search
+    // bar lives in the title view, which is the supported pattern there.
+    self.navigationItem.titleView=self.searchController.searchBar;
     self.typeControl=[MSCatalogTypeControl new];self.typeControl.accessibilityLabel=@"Title type";
     [self.typeControl setContentHuggingPriority:751 forAxis:UILayoutConstraintAxisHorizontal];[self.typeControl setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self.typeControl addTarget:self action:@selector(typeChanged) forControlEvents:UIControlEventValueChanged];
@@ -191,7 +201,7 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
     UIStackView *header=[[UIStackView alloc]initWithArrangedSubviews:@[self.controlsRow,self.searchScopeLabel,self.activeFilterBar]];header.axis=UILayoutConstraintAxisVertical;header.spacing=10;
     UICollectionViewFlowLayout *layout=[UICollectionViewFlowLayout new];layout.sectionInset=UIEdgeInsetsMake(16,20,24,20);layout.minimumInteritemSpacing=16;layout.minimumLineSpacing=20;
     self.collection=[[UICollectionView alloc]initWithFrame:CGRectZero collectionViewLayout:layout];self.collection.backgroundColor=MSBackgroundColor();self.collection.alwaysBounceVertical=YES;self.collection.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;self.collection.dataSource=self;self.collection.delegate=self;
-    self.refreshControl=[UIRefreshControl new];self.refreshControl.tintColor=MSAccentColor();[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];self.collection.refreshControl=self.refreshControl;
+    self.refreshControl=[UIRefreshControl new];self.refreshControl.tintColor=MSAccentColor();[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];[self.collection ms_setRefreshControl:self.refreshControl];
     [self.collection registerClass:MSCatalogPosterCell.class forCellWithReuseIdentifier:@"remote-poster"];
     self.emptyLabel=MSLabel(UIFontTextStyleBody,MSSecondaryColor());self.emptyLabel.textAlignment=NSTextAlignmentCenter;
     self.statusLabel=MSLabel(UIFontTextStyleFootnote,MSSecondaryColor());self.statusLabel.textAlignment=NSTextAlignmentCenter;
@@ -258,7 +268,7 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
 }
 - (void)updateCatalogControls {
     self.searchCatalog=[self searchCatalogForQuery];BOOL paused=self.searchPausesBrowseFilters;
-    self.navigationItem.searchController=self.searchController;self.searchController.searchBar.userInteractionEnabled=YES;
+    self.searchController.searchBar.userInteractionEnabled=YES;
     self.searchController.searchBar.placeholder=[self.selectedType isEqualToString:@"series"]?@"Search series":@"Search movies";
     self.searchScopeLabel.hidden=!paused;
     self.searchScopeLabel.text=paused?(self.searchCatalog?[NSString stringWithFormat:@"Search · %@",self.searchCatalog.addonName]:@"Search unavailable"):nil;

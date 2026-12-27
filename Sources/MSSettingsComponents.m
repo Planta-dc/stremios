@@ -1,5 +1,6 @@
 #import "MSSettingsComponents.h"
 #import "MSTheme.h"
+#import "MSCompat.h"
 @interface MSSettingsCell ()
 @property(nonatomic,strong) UIView *card, *line;
 @property(nonatomic,strong,readwrite) UILabel *nameLabel, *valueLabel;
@@ -13,7 +14,7 @@
         _nameLabel=MSLabel(UIFontTextStyleBody,MSPrimaryColor()); _valueLabel=MSLabel(UIFontTextStyleSubheadline,MSSecondaryColor()); _valueLabel.textAlignment=NSTextAlignmentRight;
         [_nameLabel setContentCompressionResistancePriority:751 forAxis:UILayoutConstraintAxisHorizontal];
         [_valueLabel setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        _chevron=MSLabel(UIFontTextStyleBody,MSSecondaryColor()); _chevron.text=@"›"; _chevron.font=[UIFont systemFontOfSize:24 weight:UIFontWeightLight];
+        _chevron=MSLabel(UIFontTextStyleBody,MSSecondaryColor()); _chevron.text=@"›"; _chevron.font=[UIFont ms_systemFontOfSize:24 weight:UIFontWeightLight];
         [_chevron setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         UIStackView *row=[[UIStackView alloc]initWithArrangedSubviews:@[_nameLabel,_valueLabel,_chevron]]; row.spacing=12; row.alignment=UIStackViewAlignmentCenter; row.translatesAutoresizingMaskIntoConstraints=NO;
         _line=[UIView new]; _line.translatesAutoresizingMaskIntoConstraints=NO; _line.backgroundColor=[UIColor colorWithWhite:1 alpha:0.055];

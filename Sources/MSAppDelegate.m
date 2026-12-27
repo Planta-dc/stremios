@@ -7,6 +7,7 @@
 #import "MSMedia.h"
 #import "MSTheme.h"
 #import "MSAddonImporter.h"
+#import "MSCompat.h"
 
 @interface MSNavigationController : UINavigationController
 @end
