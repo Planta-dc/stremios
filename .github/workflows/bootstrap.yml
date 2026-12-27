@@ -1,11 +1,9 @@
 name: Bootstrap iOS 8.0 port (one-time)
 
-# One-time helper for the first push of the iOS 8.0 port. The files that are
-# new (Makefile, MSCompat, this workflow) arrive through the GitHub API; the
-# edits to files that already exist upstream arrive compressed as
-# scripts/ios8-port.patch.part1..4, and the build workflow arrives compressed as
-# scripts/build.yml.gz.b64. This workflow decodes them, applies the patch, and
-# commits the result. Delete this workflow and the helper files once it has run.
+# One-time helper for the first push of the iOS 8.0 port. The edits to files
+# that already exist upstream arrive compressed as scripts/ios8-port.patch.part1..4.
+# This workflow decodes them, applies the patch, and commits the result. Delete
+# this workflow once it has run.
 on:
   workflow_dispatch:
 
@@ -26,11 +24,10 @@ jobs:
           cat scripts/ios8-port.patch.part1 scripts/ios8-port.patch.part2 \
               scripts/ios8-port.patch.part3 scripts/ios8-port.patch.part4 \
             | base64 -d | gzip -d > scripts/ios8-port.patch
-          base64 -d scripts/build.yml.gz.b64 | gzip -d > .github/workflows/build.yml
           rm scripts/ios8-port.patch.part1 scripts/ios8-port.patch.part2 \
              scripts/ios8-port.patch.part3 scripts/ios8-port.patch.part4 \
              scripts/build.yml.gz.b64
           git apply --unidiff-zero scripts/ios8-port.patch
           git add -A
-          git commit -m "Port sources and build workflow to iOS 8.0"
+          git commit -m "Port existing sources to iOS 8.0"
           git push
