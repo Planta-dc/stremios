@@ -11,6 +11,30 @@ static BOOL MSHasLabel(NSString *labels, NSString *pattern) {
     if (!expression) { expression = [NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionCaseInsensitive error:nil]; if (expression) [expressions setObject:expression forKey:pattern]; }
     return [expression firstMatchInString:labels options:0 range:NSMakeRange(0, labels.length)] != nil;
 }
+static BOOL MSIsTorrentHash(NSString *hash) {
+    if (![hash isKindOfClass:NSString.class]) return NO;
+    if (hash.length == 40) {
+        return [hash rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"].invertedSet].location == NSNotFound;
+    }
+    if (hash.length == 32) {
+        return [hash rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567abcdefghijklmnopqrstuvwxyz"].invertedSet].location == NSNotFound;
+    }
+    return NO;
+}
+static NSString *MSMagnetEscaped(NSString *text) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    NSMutableString *out = [NSMutableString stringWithCapacity:data.length];
+    const unsigned char *bytes = data.bytes;
+    for (NSUInteger i = 0; i < data.length; i++) {
+        unsigned char c = bytes[i];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' || c == '~') {
+            [out appendFormat:@"%c", c];
+        } else {
+            [out appendFormat:@"%%%02X", c];
+        }
+    }
+    return out;
+}
 static NSString *MSRedactAddresses(NSString *text) {
     static NSRegularExpression *addresses; static dispatch_once_t once;
     dispatch_once(&once, ^{ addresses = [NSRegularExpression regularExpressionWithPattern:@"(?i)(?:https?://|stremio://)\\S+" options:0 error:nil]; });
@@ -48,6 +72,32 @@ static NSString *MSRedactAddresses(NSString *text) {
     stream->_filename = MSRedactAddresses(extras[@"filename"] ?: @"");
     stream->_bingeGroup = MSText(hints[@"bingeGroup"], 400);
     stream->_sourceFingerprint = [MSLibraryStore sourceFingerprintForProvider:stream.providerIdentifier filename:stream.filename name:sourceName detail:stream.detail];
+    // Torrent sources carry a hash and a file index instead of a video URL.
+    NSString *hash = [raw[@"infoHash"] isKindOfClass:NSString.class] ? raw[@"infoHash"] : @"";
+    if (MSIsTorrentHash(hash)) {
+        NSInteger fileIndex = -1;
+        id rawIndex = raw[@"fileIdx"];
+        if ([rawIndex isKindOfClass:NSNumber.class]) {
+            NSInteger value = [rawIndex integerValue];
+            if (value >= 0 && value < 10000) fileIndex = value;
+        }
+        NSMutableArray<NSString *> *trackers = [NSMutableArray array];
+        if ([raw[@"sources"] isKindOfClass:NSArray.class]) for (id entry in raw[@"sources"]) {
+            if (trackers.count >= 10 || ![entry isKindOfClass:NSString.class] || [entry length] > 2048) continue;
+            NSString *tracker = [entry hasPrefix:@"tracker:"] ? [entry substringFromIndex:8] : nil;
+            if (!tracker.length) continue;
+            NSString *lower = tracker.lowercaseString;
+            if (![lower hasPrefix:@"udp://"] && ![lower hasPrefix:@"http://"] && ![lower hasPrefix:@"https://"]) continue;
+            if (![trackers containsObject:tracker]) [trackers addObject:tracker];
+        }
+        NSMutableString *magnet = [NSMutableString stringWithFormat:@"magnet:?xt=urn:btih:%@", hash];
+        NSString *displayName = stream.filename.length ? stream.filename : sourceName;
+        if (displayName.length) [magnet appendFormat:@"&dn=%@", MSMagnetEscaped(displayName)];
+        for (NSString *tracker in trackers) [magnet appendFormat:@"&tr=%@", MSMagnetEscaped(tracker)];
+        stream->_isTorrent = YES;
+        stream->_torrentMagnet = [magnet copy];
+        stream->_torrentFileIndex = fileIndex;
+    }
     NSMutableArray *subtitles = [NSMutableArray array];
     if ([raw[@"subtitles"] isKindOfClass:NSArray.class]) for (id subtitle in raw[@"subtitles"]) {
         if (subtitles.count >= 200) break;
@@ -83,7 +133,11 @@ static NSString *MSRedactAddresses(NSString *text) {
     stream->_prefersVLC = MSHasLabel(labels,@"\\b(?:dts|truehd|flac|pcm)\\b");
     BOOL needsConversion = MSHasLabel(labels,@"\\b(?:2160p|4k|hevc|h[ .]?265|x265|av1|vp9|hdr|10[ -]?bit)\\b");
     if ([hints[@"proxyHeaders"] isKindOfClass:NSDictionary.class] && [hints[@"proxyHeaders"] count]) stream->_compatibility = @"Needs a header-aware playback helper.";
-    else if (raw[@"infoHash"] && !stream.URL) stream->_compatibility = @"Torrent source. Needs a streaming helper.";
+    else if (stream.isTorrent) {
+        if (needsConversion) stream->_compatibility = @"Reported format needs conversion on this iPad. Choose a smaller H.264 source.";
+        else { stream->_canAttemptPlayback = YES; stream->_compatibility = @"Downloads first. Play it from Downloads when it finishes."; }
+    }
+    else if (raw[@"infoHash"] && !stream.URL) stream->_compatibility = @"This torrent source has no usable hash.";
     else if (!stream.URL) stream->_compatibility = @"No supported HTTPS video link.";
     else if (needsConversion) stream->_compatibility = @"Reported format needs conversion on this iPad. Choose a 720p or 1080p H.264 source.";
     else { stream->_canAttemptPlayback = YES; stream->_compatibility = @"The video format is checked when you press Play."; }

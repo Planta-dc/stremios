@@ -136,9 +136,14 @@ int main(void) {
         check([repairRaw[@"url"] containsString:@"[redacted]"] && [repairAddon.manifestURL isEqual:repairManifest],"repair never mutates source document or saved configuration");
         MSStream *withoutContext=[MSStream streamWithDictionary:repairRaw addonName:repairAddon.name addonIdentifier:repairAddon.identifier];
         check([withoutContext.URL.path containsString:@"[redacted]"] && [source.sourceFingerprint isEqual:withoutContext.sourceFingerprint],"context-free parsing leaves URL untouched and source fingerprint unchanged");
-        for (NSString *name in @[@"stream_unsupported_torrent.json",@"stream_unsupported_external.json",@"stream_unsupported_proxy_headers.json"]) {
-            source=stream(fixture(name)[@"streams"][0]); check(!source.canAttemptPlayback,"unsupported transport fixture cannot play natively");
+        source=stream(fixture(@"stream_unsupported_torrent.json")[@"streams"][0]);
+        check(source.isTorrent && source.canAttemptPlayback && source.URL==nil && [source.torrentMagnet containsString:@"xt=urn:btih:"],"torrent fixture is a download, not a direct video link");
+        check(source.torrentFileIndex==0,"torrent fixture keeps its file index");
+        for (NSString *name in @[@"stream_unsupported_external.json",@"stream_unsupported_proxy_headers.json"]) {
+            source=stream(fixture(name)[@"streams"][0]); check(!source.canAttemptPlayback && !source.isTorrent,"unsupported transport fixture cannot play natively");
         }
+        source=stream(@{@"infoHash":@"not-a-hash"});
+        check(!source.isTorrent && !source.canAttemptPlayback,"invalid torrent hash is not downloadable");
         for (id bad in @[[NSNull null],@[],@"text",@12]) check(stream(bad)==nil,"nonobject stream safely rejected");
         check(!stream(@{@"url":[NSNull null],@"behaviorHints":@[]}).canAttemptPlayback,"malformed URL and hints cannot play");
         for (NSString *suffix in @[@"mkv",@"MKV",@"webm",@"avi"]) {

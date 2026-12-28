@@ -8,6 +8,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,copy,readonly) NSString *reportedResolution, *codecLabel, *bingeGroup, *sourceFingerprint;
 @property(nonatomic,strong,readonly,nullable) NSURL *URL;
 @property(nonatomic,readonly) BOOL canAttemptPlayback;
+/// A torrent source. It is downloaded first, then played from Downloads.
+@property(nonatomic,readonly) BOOL isTorrent;
+@property(nonatomic,copy,readonly,nullable) NSString *torrentMagnet;
+/// -1 when the add-on does not report a file index.
+@property(nonatomic,readonly) NSInteger torrentFileIndex;
 /// Audio labels known to require the bundled decoder, even inside MP4.
 @property(nonatomic,readonly) BOOL prefersVLC;
 @property(nonatomic,copy,readonly) NSArray<NSDictionary *> *providedSubtitles;

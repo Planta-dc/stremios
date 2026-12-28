@@ -12,6 +12,7 @@
 #import "MSPlaybackSourceResolver.h"
 #import <math.h>
 #import "MSCompat.h"
+#import "MSTorrents.h"
 static NSString *const MSProviderFilterKey = @"MiniStream.sourceFilter.provider";
 static NSString *const MSResolutionFilterKey = @"MiniStream.sourceFilter.resolution";
 static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compatible";
@@ -189,7 +190,7 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
     [self finishPlaybackOpening];
     if (!sameContent || !fingerprint.length) self.resumeNotice = @"Choose a source to resume this video.";
     else if (matches.count > 1) self.resumeNotice = @"More than one source matches the previous file. Choose a source.";
-    else if (!match || !match.canAttemptPlayback) self.resumeNotice = @"Previous source is no longer available. Choose another source.";
+    else if (!match || !match.canAttemptPlayback || match.isTorrent) self.resumeNotice = @"Previous source is no longer available. Choose another source.";
     else if (!match.filename.length || [match.filename containsString:@"[private link]"]) self.resumeNotice = @"The previous file cannot be identified reliably. Choose a source to resume.";
     else { [self playStream:match resume:YES exactResume:YES]; return; }
     [self applyFilters];
@@ -246,8 +247,9 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
     MSStreamCell *cell = [tableView dequeueReusableCellWithIdentifier:@"stream"] ?: [[MSStreamCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"stream"];
     MSStream *stream = self.filteredStreams[path.row]; cell.nameLabel.text = stream.name;
     NSString *match = [stream.sourceFingerprint isEqualToString:self.savedFingerprint] ? @"Previously played · " : [self isPreferred:stream] ? @"Same release group · " : @"";
-    cell.sourceLabel.text = [NSString stringWithFormat:@"%@%@ · %@\n%@%@",match,stream.reportedResolution.length ? stream.reportedResolution : @"Resolution unreported",stream.codecLabel,stream.canAttemptPlayback ? @"" : @"Unsupported · ",stream.detail];
-    cell.accessibilityLabel = [NSString stringWithFormat:@"%@. %@",cell.nameLabel.text,cell.sourceLabel.text]; cell.accessibilityHint = stream.canAttemptPlayback ? @"Review and choose Play" : stream.compatibility; return cell;
+    NSString *kind = stream.isTorrent ? @"Download · " : stream.canAttemptPlayback ? @"" : @"Unsupported · ";
+    cell.sourceLabel.text = [NSString stringWithFormat:@"%@%@ · %@\n%@%@",match,stream.reportedResolution.length ? stream.reportedResolution : @"Resolution unreported",stream.codecLabel,kind,stream.detail];
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@. %@",cell.nameLabel.text,cell.sourceLabel.text]; cell.accessibilityHint = stream.isTorrent ? @"Review and choose Download" : stream.canAttemptPlayback ? @"Review and choose Play" : stream.compatibility; return cell;
 }
 - (NSDictionary *)libraryMetadata {
     NSMutableDictionary *record = [@{@"metadataID":self.metadata.identifier,@"type":self.metadata.type,@"title":self.metadata.title,@"releaseInfo":self.metadata.releaseInfo ?: @""} mutableCopy];
@@ -277,7 +279,7 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
 }
 - (void)playStream:(MSStream *)stream resume:(BOOL)resume { [self playStream:stream resume:resume exactResume:NO]; }
 - (void)playStream:(MSStream *)stream resume:(BOOL)resume exactResume:(BOOL)exactResume {
-    if (!stream.canAttemptPlayback || self.presentedViewController || self.openingSource || !self.viewIfLoaded.window || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    if (!stream.canAttemptPlayback || stream.isTorrent || self.presentedViewController || self.openingSource || !self.viewIfLoaded.window || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     self.openingSource = YES; self.openingExactResume = exactResume; self.resumeNotice = nil; NSUInteger generation = ++self.playbackGeneration;
     [self showPlaybackCancel]; [self applyFilters];
     __weak typeof(self) weakSelf = self;
@@ -352,6 +354,21 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
     NSString *format = [NSString stringWithFormat:@"%@ · %@",stream.reportedResolution.length ? stream.reportedResolution : @"Resolution unreported",stream.codecLabel];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:stream.name message:[NSString stringWithFormat:@"%@\n\n%@\n\n%@",format,stream.detail,stream.compatibility] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    if (stream.isTorrent) {
+        __weak typeof(self) weakSelf = self;
+        [alert addAction:[UIAlertAction actionWithTitle:@"Download" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            (void)action;
+            typeof(self) self = weakSelf; if (!self) return;
+            NSString *title = self.episode ? [NSString stringWithFormat:@"%@ · S%ld E%ld",self.metadata.title,(long)self.episode.season,(long)self.episode.episode] : self.metadata.title;
+            MSTorrentTask *task = [MSTorrents.sharedManager addMagnet:stream.torrentMagnet name:stream.filename.length ? stream.filename : stream.name fileIndex:stream.torrentFileIndex mediaTitle:title videoIdentifier:self.videoIdentifier];
+            UIAlertController *result = task
+                ? [UIAlertController alertControllerWithTitle:@"Added to Downloads" message:@"The file downloads while the app is open. Open the Downloads tab and play it when it finishes." preferredStyle:UIAlertControllerStyleAlert]
+                : [UIAlertController alertControllerWithTitle:@"Couldn’t add download" message:@"This torrent source could not be added. Choose another source or try again." preferredStyle:UIAlertControllerStyleAlert];
+            [result addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+            [self presentViewController:result animated:YES completion:nil];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil]; return;
+    }
     if (stream.canAttemptPlayback) {
         NSDictionary *record = [MSLibraryStore.sharedStore recordForIdentifier:self.videoIdentifier]; NSTimeInterval position = [record[@"duration"] doubleValue] > 0 ? [MSLibraryStore.sharedStore resumeFor:self.videoIdentifier duration:[record[@"duration"] doubleValue]] : [record[@"position"] doubleValue];
         __weak typeof(self) weakSelf = self;

@@ -21,6 +21,11 @@ INSTALL_TARGET_PROCESSES = StremIOS
 VLCKIT_FRAMEWORK ?= $(CURDIR)/.cache/vlckit/ios8/MobileVLCKit.framework
 VLCKIT_PARENT := $(patsubst %/,%,$(dir $(VLCKIT_FRAMEWORK)))
 
+# Torrent downloads use libtransmission 2.82, built for iOS 8 for armv7,
+# armv7s and arm64. scripts/fetch-torrent-libs.sh downloads the verified
+# static libraries into this folder at build time. They are GPL software.
+TORRENT_DIR ?= $(CURDIR)/Vendor/libtransmission
+
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = StremIOS
@@ -36,20 +41,23 @@ StremIOS_FILES = $(wildcard Sources/*.m) $(wildcard Sources/*.c) \
 StremIOS_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore AVFoundation AVKit \
                       Security CoreMedia ImageIO CoreVideo CoreText VideoToolbox \
                       AudioToolbox CFNetwork SystemConfiguration MobileCoreServices \
-                      MobileVLCKit
+                      CoreFoundation MobileVLCKit
 
 # -Wno-error lets the vendored C and old VLC headers compile. The next variable
 # restores the iOS 8 availability check as a hard error for Objective-C.
 StremIOS_CFLAGS = -fobjc-arc -fblocks -DHAVE_LIBWEBP=1 -DWEBP_USE_THREAD \
                   -I$(CURDIR)/Sources -I$(CURDIR)/Resources/PlayerIcons \
-                  -I$(WEBP_DIR) -I$(WEBP_DIR)/src \
+                  -I$(WEBP_DIR) -I$(WEBP_DIR)/src -I$(TORRENT_DIR)/include \
                   -F$(VLCKIT_PARENT) -Wno-error
 StremIOS_OBJCFLAGS = -Werror=unguarded-availability -Werror=unguarded-availability-new \
                      -Wno-error=deprecated-declarations
 
 # MobileVLCKit 3.1.5 leaves these libc++/archive/iconv/zlib dependencies to
 # the host app (the removed Xcode project passed them as OTHER_LDFLAGS).
-StremIOS_LDFLAGS = -F$(VLCKIT_PARENT) -lbz2 -lc++ -lz -liconv
+StremIOS_LDFLAGS = -F$(VLCKIT_PARENT) -lbz2 -lc++ -lz -liconv \
+                   -L$(TORRENT_DIR)/lib \
+                   -ltransmission -levent -levent_pthreads -lcurl -lssl -lcrypto \
+                   -lminiupnp -lnatpmp -ldht -lutp
 
 StremIOS_INSTALL_PATH = /Applications
 

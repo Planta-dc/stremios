@@ -129,6 +129,10 @@ UIImage *MSTabImage(NSString *name) {
                 [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(4 + col * 12, 4 + row * 12, 8, 8) cornerRadius:2]];
             }
         }
+    } else if ([name isEqualToString:@"download"]) {
+        [path moveToPoint:CGPointMake(14, 3)]; [path addLineToPoint:CGPointMake(14, 17)];
+        [path moveToPoint:CGPointMake(8, 11)]; [path addLineToPoint:CGPointMake(14, 17)]; [path addLineToPoint:CGPointMake(20, 11)];
+        [path moveToPoint:CGPointMake(5, 22)]; [path addLineToPoint:CGPointMake(5, 25)]; [path addLineToPoint:CGPointMake(23, 25)]; [path addLineToPoint:CGPointMake(23, 22)];
     } else if ([name isEqualToString:@"library"]) {
         [path moveToPoint:CGPointMake(7, 3)]; [path addLineToPoint:CGPointMake(21, 3)];
         [path addLineToPoint:CGPointMake(21, 25)]; [path addLineToPoint:CGPointMake(14, 20)];

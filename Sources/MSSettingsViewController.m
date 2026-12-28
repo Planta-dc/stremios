@@ -13,7 +13,7 @@
 
 @implementation MSSettingsViewController
 - (instancetype)initWithCatalog:(NSArray *)catalog {
-    if ((self=[super init])) { self.title=@"Settings"; self.tabBarItem=[[UITabBarItem alloc]initWithTitle:self.title image:MSTabImage(@"settings") tag:2]; } return self;
+    if ((self=[super init])) { self.title=@"Settings"; self.tabBarItem=[[UITabBarItem alloc]initWithTitle:self.title image:MSTabImage(@"settings") tag:3]; } return self;
 }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self.tableView reloadData]; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 5; }
