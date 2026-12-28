@@ -1,0 +1,21 @@
+name: apply
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          cat .apply/part.* | xz -d > /tmp/change.patch
+          git apply /tmp/change.patch
+          git add Sources
+          git config user.email "bot@local"
+          git config user.name "bot"
+          git commit -m "Fix downloaded video audio and subtitles"
+          git push
