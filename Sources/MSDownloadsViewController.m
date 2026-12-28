@@ -160,6 +160,7 @@ static NSString *MSDownloadStatus(MSTorrentTask *task) {
     NSMutableArray<MSTorrentTask *> *active = [NSMutableArray array], *done = [NSMutableArray array];
     for (MSTorrentTask *task in self.tasks) [(task.complete ? done : active) addObject:task];
     self.activeTasks = active; self.doneTasks = done;
+    [self chooseModeForCurrentTasks];
     BOOL showingDone = self.modeControl.selectedSegmentIndex == 1;
     UILabel *empty = MSLabel(UIFontTextStyleBody, MSSecondaryColor());
     empty.textAlignment = NSTextAlignmentCenter; empty.numberOfLines = 0;
