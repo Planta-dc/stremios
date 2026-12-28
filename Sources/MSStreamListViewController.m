@@ -85,6 +85,7 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
 }
 - (instancetype)initWithMetadata:(MSMetadata *)metadata episode:(MSEpisode *)episode videoIdentifier:(NSString *)videoIdentifier {
     if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+        self.hidesBottomBarWhenPushed = YES;
         _metadata = metadata; _episode = episode;
         if (!episode && [metadata.type isEqual:@"movie"] && [videoIdentifier isKindOfClass:NSString.class] && videoIdentifier.length > 0 && videoIdentifier.length <= 1024 && ![videoIdentifier containsString:@"://"] && [videoIdentifier rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound) _movieVideoIdentifier = [videoIdentifier copy]; _streams = [NSMutableArray array]; _filteredStreams = @[]; _requests = [NSMutableArray array]; self.title = @"Sources";
         [NSUserDefaults.standardUserDefaults registerDefaults:@{MSCompatibleFilterKey:@YES}];
