@@ -131,7 +131,7 @@ static NSString *MSSafeWaitingReason(NSString *reason) {
     self.titleLabel=self.chrome.titleLabel; self.timeLabel=self.chrome.timeLabel; self.statusLabel=self.chrome.statusLabel;
     self.playButton=self.chrome.playButton; self.audioButton=self.chrome.audioButton; self.subtitleButton=self.chrome.subtitleButton;
     self.retryButton=self.chrome.retryButton; self.nextButton=self.chrome.nextButton; self.displayButton=self.chrome.displayButton;
-    self.fullscreenButton=self.chrome.fullscreenButton; self.backButton=self.chrome.backButton; self.forwardButton=self.chrome.forwardButton;
+    self.fullscreenButton=self.chrome.fullscreenButton; self.backButton=self.chrome.backButton; self.forwardButton=self.chrome.forwardButton; self.fullScreen=NO; [self updateFullscreenButton];
     self.statusSpinner=self.chrome.statusSpinner; self.seekSlider=self.chrome.seekSlider;
     self.captionTop=self.chrome.captionTop; self.captionBottom=self.chrome.captionBottom; self.statusBottom=self.chrome.statusBottom;
     self.nativePlayer=[AVPlayerViewController new];
@@ -174,11 +174,18 @@ static NSString *MSSafeWaitingReason(NSString *reason) {
 }
 - (void)toggleControls { [self setControlsVisible:!self.controlsVisible]; }
 - (void)revealVideoControls { [self setControlsVisible:YES]; }
-- (void)setVideoFullScreen:(BOOL)full { [self setControlsVisible:!full]; }
-- (void)enterFullscreen { [self setControlsVisible:NO]; }
+// Full screen hides every player control. The button becomes an exit button,
+// so a tap on the video always shows the way back to the normal view.
+- (void)toggleFullscreen { [self setVideoFullScreen:!self.fullScreen]; }
+- (void)setVideoFullScreen:(BOOL)full { self.fullScreen=full;[self updateFullscreenButton];[self setControlsVisible:!full]; }
+- (void)updateFullscreenButton {
+    [self.fullscreenButton setImage:MSPlayerIcon(self.fullScreen?@"fullscreen-exit":@"fullscreen") forState:UIControlStateNormal];
+    self.fullscreenButton.accessibilityLabel=self.fullScreen?@"Exit full screen":@"Full screen";
+    self.fullscreenButton.accessibilityHint=self.fullScreen?@"Show the normal player controls.":@"Hide the controls and watch on the full screen. Tap the video to show them again.";
+}
 - (void)setControlsVisible:(BOOL)visible {
     if(!visible && [self voiceOverIsRunning])visible=YES;
-    _controlsVisible=visible; self.fullScreen=!visible; self.header.hidden=!visible; self.footer.hidden=!visible;
+    _controlsVisible=visible; self.header.hidden=!visible; self.footer.hidden=!visible;
     [self updateCaptionInsets]; [self setNeedsStatusBarAppearanceUpdate];
     if(visible)[self scheduleHide];else{[self.hideTimer invalidate];self.hideTimer=nil;}
 }

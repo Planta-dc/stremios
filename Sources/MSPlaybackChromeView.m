@@ -44,7 +44,7 @@
     self.audioButton=[self icon:@"audio" label:@"Choose audio track" selector:@selector(showAudio)];self.audioButton.enabled=NO;
     self.subtitleButton=[self icon:@"cc" label:@"Subtitles" selector:@selector(showSubtitles)];self.subtitleButton.enabled=NO;
     self.displayButton=[self icon:@"view" label:@"Picture size and zoom" selector:@selector(showDisplayOptions)];
-    self.fullscreenButton=[self icon:@"fullscreen" label:@"Full screen" selector:@selector(enterFullscreen)];self.fullscreenButton.accessibilityHint=@"Hide controls. Tap the video to bring them back.";
+    self.fullscreenButton=[self icon:@"fullscreen" label:@"Full screen" selector:@selector(toggleFullscreen)];self.fullscreenButton.accessibilityHint=@"Hide the controls and watch on the full screen. Tap the video to show them again.";
     self.titleLabel=MSLabel(UIFontTextStyleHeadline,MSPrimaryColor());self.titleLabel.text=title;self.titleLabel.numberOfLines=1;self.titleLabel.lineBreakMode=NSLineBreakByTruncatingTail;
     [self.titleLabel setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];[self.titleLabel setContentHuggingPriority:UILayoutPriorityDefaultLow-1 forAxis:UILayoutConstraintAxisHorizontal];
     UIStackView *top=[[UIStackView alloc] initWithArrangedSubviews:@[done,self.titleLabel,self.displayButton,self.audioButton,self.subtitleButton,self.fullscreenButton]];top.spacing=12;top.alignment=UIStackViewAlignmentCenter;

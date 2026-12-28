@@ -136,13 +136,13 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
 - (void)setHighlighted:(BOOL)highlighted { [super setHighlighted:highlighted];self.alpha=highlighted?.7:1; }
 @end
 
-@interface MSCatalogViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchResultsUpdating, UISearchBarDelegate>
+@interface MSCatalogViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchBarDelegate>
 @property(nonatomic,strong) MSCatalogClient *client;
 @property(nonatomic,copy) MSVideoSelection selection;
 @property(nonatomic,strong) UICollectionView *collection;
 @property(nonatomic,strong) UIRefreshControl *refreshControl;
 @property(nonatomic,strong) MSCatalogTypeControl *typeControl;
-@property(nonatomic,strong) UISearchController *searchController;
+@property(nonatomic,strong) UISearchBar *searchBar;
 @property(nonatomic,strong) MSCatalogSelectionControl *catalogButton;
 @property(nonatomic,strong) UIButton *filterButton,*clearButton;
 @property(nonatomic,strong) UILabel *filterSummary,*statusLabel,*emptyLabel,*searchScopeLabel;
@@ -178,12 +178,12 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
 }
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.view.backgroundColor=MSBackgroundColor();self.definesPresentationContext=YES;
-    self.searchController=[[UISearchController alloc]initWithSearchResultsController:nil];self.searchController.searchResultsUpdater=self;self.searchController.searchBar.delegate=self;
-    self.searchController.obscuresBackgroundDuringPresentation=NO;self.searchController.searchBar.barStyle=UIBarStyleBlack;self.searchController.searchBar.tintColor=MSAccentColor();
-    // UINavigationItem.searchController arrived in iOS 11. On iOS 8 the search
-    // bar lives in the title view, which is the supported pattern there.
-    self.navigationItem.titleView=self.searchController.searchBar;
+    [super viewDidLoad];self.view.backgroundColor=MSBackgroundColor();
+    // iOS 8 cannot host a UISearchController in the navigation bar: activating
+    // it takes over the screen and hides the page. Use a plain search bar in
+    // the page header instead, so it stays in place while you type.
+    self.searchBar=[[UISearchBar alloc]init];self.searchBar.delegate=self;self.searchBar.barStyle=UIBarStyleBlack;self.searchBar.translucent=NO;
+    self.searchBar.tintColor=MSAccentColor();self.searchBar.placeholder=@"Search movies";
     self.typeControl=[MSCatalogTypeControl new];self.typeControl.accessibilityLabel=@"Title type";
     [self.typeControl setContentHuggingPriority:751 forAxis:UILayoutConstraintAxisHorizontal];[self.typeControl setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
     [self.typeControl addTarget:self action:@selector(typeChanged) forControlEvents:UIControlEventValueChanged];
@@ -198,7 +198,7 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
     self.activeFilterBar=[[UIStackView alloc]initWithArrangedSubviews:@[self.filterSummary,self.clearButton]];self.activeFilterBar.spacing=8;self.activeFilterBar.alignment=UIStackViewAlignmentCenter;
     self.controlsRow=[[UIStackView alloc]initWithArrangedSubviews:@[self.typeControl,self.catalogBar]];self.controlsRow.spacing=12;self.controlsRow.alignment=UIStackViewAlignmentFill;
     self.searchScopeLabel=MSLabel(UIFontTextStyleFootnote,MSSecondaryColor());self.searchScopeLabel.numberOfLines=1;self.searchScopeLabel.lineBreakMode=NSLineBreakByTruncatingTail;self.searchScopeLabel.hidden=YES;
-    UIStackView *header=[[UIStackView alloc]initWithArrangedSubviews:@[self.controlsRow,self.searchScopeLabel,self.activeFilterBar]];header.axis=UILayoutConstraintAxisVertical;header.spacing=10;
+    UIStackView *header=[[UIStackView alloc]initWithArrangedSubviews:@[self.searchBar,self.controlsRow,self.searchScopeLabel,self.activeFilterBar]];header.axis=UILayoutConstraintAxisVertical;header.spacing=10;
     UICollectionViewFlowLayout *layout=[UICollectionViewFlowLayout new];layout.sectionInset=UIEdgeInsetsMake(16,20,24,20);layout.minimumInteritemSpacing=16;layout.minimumLineSpacing=20;
     self.collection=[[UICollectionView alloc]initWithFrame:CGRectZero collectionViewLayout:layout];self.collection.backgroundColor=MSBackgroundColor();self.collection.alwaysBounceVertical=YES;self.collection.keyboardDismissMode=UIScrollViewKeyboardDismissModeOnDrag;self.collection.dataSource=self;self.collection.delegate=self;
     self.refreshControl=[UIRefreshControl new];self.refreshControl.tintColor=MSAccentColor();[self.refreshControl addTarget:self action:@selector(refreshCatalog) forControlEvents:UIControlEventValueChanged];[self.collection ms_setRefreshControl:self.refreshControl];
@@ -268,8 +268,7 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
 }
 - (void)updateCatalogControls {
     self.searchCatalog=[self searchCatalogForQuery];BOOL paused=self.searchPausesBrowseFilters;
-    self.searchController.searchBar.userInteractionEnabled=YES;
-    self.searchController.searchBar.placeholder=[self.selectedType isEqualToString:@"series"]?@"Search series":@"Search movies";
+    self.searchBar.placeholder=[self.selectedType isEqualToString:@"series"]?@"Search series":@"Search movies";
     self.searchScopeLabel.hidden=!paused;
     self.searchScopeLabel.text=paused?(self.searchCatalog?[NSString stringWithFormat:@"Search · %@",self.searchCatalog.addonName]:@"Search unavailable"):nil;
     self.searchScopeLabel.accessibilityHint=paused?@"Browse filters are paused. Clear the query to restore your catalog and filters.":nil;
@@ -288,14 +287,14 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
     self.catalogButton.nameLabel.numberOfLines=stacked?2:1;
 }
 - (void)chooseCatalog {
-    if(self.presentedViewController||!self.availableCatalogs.count)return;[self.searchController.searchBar resignFirstResponder];__weak typeof(self) weakSelf=self;
+    if(self.presentedViewController||!self.availableCatalogs.count)return;[self.searchBar resignFirstResponder];__weak typeof(self) weakSelf=self;
     MSCatalogPickerViewController *picker=[[MSCatalogPickerViewController alloc]initWithCatalogs:self.availableCatalogs selectedIdentity:self.selectedCatalog.identity selection:^(MSAddonCatalog *selected){
         typeof(self) self=weakSelf;if(!self)return;MSAddonCatalog *current=nil;for(MSAddonCatalog *catalog in MSAddonStore.sharedStore.allCatalogs)if([catalog.identity isEqualToString:selected.identity]){current=catalog;break;}if(!current)return;
-        if([current.identity isEqualToString:self.selectedCatalog.identity])return;self.selectedCatalog=current;self.filterValues=@{};self.query=@"";self.searchController.searchBar.text=@"";[self persistSelection];[self updateCatalogControls];[self resetCatalogDebounced:NO];
+        if([current.identity isEqualToString:self.selectedCatalog.identity])return;self.selectedCatalog=current;self.filterValues=@{};self.query=@"";self.searchBar.text=@"";[self setSearchBarCancelVisible:NO];[self persistSelection];[self updateCatalogControls];[self resetCatalogDebounced:NO];
     }];[self presentCatalogSheet:picker];
 }
 - (void)chooseFilters {
-    if(self.presentedViewController||!self.filterExtras.count||self.searchPausesBrowseFilters)return;[self.searchController.searchBar resignFirstResponder];NSString *identity=self.selectedCatalog.identity;__weak typeof(self) weakSelf=self;
+    if(self.presentedViewController||!self.filterExtras.count||self.searchPausesBrowseFilters)return;[self.searchBar resignFirstResponder];NSString *identity=self.selectedCatalog.identity;__weak typeof(self) weakSelf=self;
     MSCatalogFiltersViewController *filters=[[MSCatalogFiltersViewController alloc]initWithCatalog:self.selectedCatalog values:self.filterValues apply:^(NSDictionary *values){typeof(self) self=weakSelf;if(!self||![self.selectedCatalog.identity isEqualToString:identity])return;self.filterValues=[self validFilterValues:values catalog:self.selectedCatalog];[self persistSelection];[self updateCatalogControls];[self resetCatalogDebounced:NO];}];[self presentCatalogSheet:filters];
 }
 - (void)presentCatalogSheet:(UIViewController *)controller { UINavigationController *navigation=[[MSOutsideDismissNavigationController alloc]initWithRootViewController:controller];MSApplyNavigationStyle(navigation);navigation.modalPresentationStyle=UIModalPresentationFormSheet;navigation.preferredContentSize=controller.preferredContentSize;[self presentViewController:navigation animated:YES completion:nil]; }
@@ -307,12 +306,19 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
 - (void)inactive:(NSNotification *)notification { (void)notification;[self cancelLoading];for(MSCatalogPosterCell *cell in self.collection.visibleCells)[cell cancelPoster]; }
 - (void)active:(NSNotification *)notification { (void)notification;if(!self.visible)return;[self.collection reloadData];if(!self.loadedFirstPage&&!self.failed)[self loadNextPage]; }
 - (void)cancelLoading { self.generation++;[self.request cancel];self.request=nil;self.loading=NO;[self.refreshControl endRefreshing];[self updateStatus]; }
-- (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
-    NSString *query=[searchController.searchBar.text?:@"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(query.length>160)query=[query substringToIndex:160];if([query isEqualToString:self.query])return;self.query=query;[self updateCatalogControls];[self resetCatalogDebounced:query.length>0];
+- (void)setSearchBarCancelVisible:(BOOL)visible {
+    if(self.searchBar.showsCancelButton==visible)return;
+    [self.searchBar setShowsCancelButton:visible animated:self.searchBar.isFirstResponder];
+}
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar { [self setSearchBarCancelVisible:YES]; }
+- (void)searchBarTextDidEndEditing:(UISearchBar *)searchBar { if(!searchBar.text.length)[self setSearchBarCancelVisible:NO]; }
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    NSString *query=[searchText?:@"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];if(query.length>160)query=[query substringToIndex:160];if([query isEqualToString:self.query])return;self.query=query;[self updateCatalogControls];[self resetCatalogDebounced:query.length>0];
 }
 - (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar { [searchBar resignFirstResponder]; }
 - (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
-    self.query=@"";searchBar.text=@"";[searchBar resignFirstResponder];self.searchController.active=NO;[self updateCatalogControls];[self resetCatalogDebounced:NO];
+    searchBar.text=@"";[self setSearchBarCancelVisible:NO];[searchBar resignFirstResponder];if(!self.query.length)return;
+    self.query=@"";[self updateCatalogControls];[self resetCatalogDebounced:NO];
 }
 - (void)resetCatalogDebounced:(BOOL)debounced {
     [self cancelLoading];self.nextSkip=0;self.hasMore=YES;self.failed=NO;self.loadedFirstPage=NO;[self.items removeAllObjects];[self.identifiers removeAllObjects];[self.collection reloadData];[self.collection setContentOffset:CGPointMake(0,-self.collection.adjustedContentInset.top) animated:NO];[self updateStatus];NSUInteger generation=self.generation;__weak typeof(self) weakSelf=self;
@@ -347,7 +353,7 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
 - (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)layout sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
     CGFloat available=collectionView.bounds.size.width-collectionView.adjustedContentInset.left-collectionView.adjustedContentInset.right-40;CGFloat minimum=UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory)?260:160;NSInteger columns=MAX(1,(NSInteger)((available+16)/(minimum+16)));CGFloat width=floor((available-(columns-1)*16)/columns);CGFloat text=ceil(2*MSCatalogTextFont(UIFontTextStyleHeadline,self.traitCollection).lineHeight)+ceil(MSCatalogTextFont(UIFontTextStyleFootnote,self.traitCollection).lineHeight)+30;return CGSizeMake(width,width*1.5+text);
 }
-- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath { [collectionView deselectItemAtIndexPath:indexPath animated:NO];[self.searchController.searchBar resignFirstResponder];MSCatalogDetailViewController *detail=[[MSCatalogDetailViewController alloc]initWithMetadata:self.items[indexPath.item] catalogClient:self.client videoSelection:self.selection];[self.navigationController pushViewController:detail animated:YES]; }
+-(void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath { [collectionView deselectItemAtIndexPath:indexPath animated:NO];[self.searchBar resignFirstResponder];MSCatalogDetailViewController *detail=[[MSCatalogDetailViewController alloc]initWithMetadata:self.items[indexPath.item] catalogClient:self.client videoSelection:self.selection];[self.navigationController pushViewController:detail animated:YES]; }
 - (void)fontChanged:(NSNotification *)notification { (void)notification;self.filterButton.titleLabel.font=MSCatalogControlFont(self.traitCollection);[self.typeControl invalidateIntrinsicContentSize];[self updateResponsiveHeader];[self.collection.collectionViewLayout invalidateLayout];[self.collection reloadData]; }
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];

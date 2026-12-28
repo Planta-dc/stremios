@@ -139,7 +139,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
 @property(nonatomic) CGSize appliedVideoSize;
 @property(nonatomic,strong) NSTimer *tickTimer, *startupTimer, *hideTimer;
 @property(nonatomic,weak) UIAlertController *audioPicker;
-@property(nonatomic) BOOL resume, prepared, closing, ready, seekPending, controlsVisible, scrubbing, ownsAudioSession, interrupted, mediaServicesUnavailable, sourceSaved, restoredAudio, retryFromBeginning;
+@property(nonatomic) BOOL resume, prepared, closing, ready, seekPending, controlsVisible, fullScreen, scrubbing, ownsAudioSession, interrupted, mediaServicesUnavailable, sourceSaved, restoredAudio, retryFromBeginning;
 @property(nonatomic) NSUInteger generation;
 @property(nonatomic) NSTimeInterval initialSeekTarget, advanceBaseline, lastAdvanceTime, lastObservedTime, lastPersistedAt, lastDiagnosticAt;
 @property(nonatomic) NSTimeInterval lastTrackRefreshAt;
@@ -183,7 +183,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     self.retryButton=chrome.retryButton;
     self.nextButton=chrome.nextButton;
     self.displayButton=chrome.displayButton;
-    self.fullscreenButton=chrome.fullscreenButton;
+    self.fullscreenButton=chrome.fullscreenButton; self.fullScreen=NO; [self updateFullscreenButton];
     self.backButton=chrome.backButton;
     self.forwardButton=chrome.forwardButton;
     self.statusSpinner=chrome.statusSpinner;
@@ -270,7 +270,15 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     else if(gesture.state==UIGestureRecognizerStateChanged || gesture.state==UIGestureRecognizerStateEnded){[self setVideoZoom:self.pinchStartZoom*gesture.scale];if(gesture.state==UIGestureRecognizerStateEnded)[self scheduleHide];}
     else if(gesture.state==UIGestureRecognizerStateCancelled || gesture.state==UIGestureRecognizerStateFailed){[self setVideoZoom:self.pinchStartZoom];[self scheduleHide];}
 }
-- (void)enterFullscreen { [self setControlsVisible:NO]; }
+// Full screen hides every player control. The button becomes an exit button,
+// so a tap on the video always shows the way back to the normal view.
+- (void)toggleFullscreen { [self setVideoFullScreen:!self.fullScreen]; }
+- (void)setVideoFullScreen:(BOOL)full { self.fullScreen=full;[self updateFullscreenButton];[self setControlsVisible:!full]; }
+- (void)updateFullscreenButton {
+    [self.fullscreenButton setImage:MSPlayerIcon(self.fullScreen?@"fullscreen-exit":@"fullscreen") forState:UIControlStateNormal];
+    self.fullscreenButton.accessibilityLabel=self.fullScreen?@"Exit full screen":@"Full screen";
+    self.fullscreenButton.accessibilityHint=self.fullScreen?@"Show the normal player controls.":@"Hide the controls and watch on the full screen. Tap the video to show them again.";
+}
 - (void)showDisplayOptions {
     if(self.presentedViewController)return;[self.hideTimer invalidate];self.hideTimer=nil;
     __weak typeof(self) weakSelf=self;
