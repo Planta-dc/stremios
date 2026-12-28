@@ -96,6 +96,7 @@ static UIColor *MSBackdropColor(UIImage *image) {
 - (instancetype)initWithMetadata:(MSMetadata *)metadata catalogClient:(MSCatalogClient *)client videoSelection:(MSVideoSelection)selection {
     if ((self = [super initWithStyle:UITableViewStylePlain])) {
         _metadata = metadata; _client = client; _selection = [selection copy]; _episodes = @[]; _seasons = @[];
+        self.hidesBottomBarWhenPushed = YES;
         self.title = metadata.title; self.navigationItem.title = @""; self.navigationItem.hidesBackButton = YES; self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     }
     return self;
