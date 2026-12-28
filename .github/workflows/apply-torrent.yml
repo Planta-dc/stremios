@@ -14,6 +14,7 @@ jobs:
         run: |
           set -euo pipefail
           cat scripts/torrent.b64.00 scripts/torrent.b64.01 scripts/torrent.b64.02 scripts/torrent.b64.03 scripts/torrent.b64.04 scripts/torrent.b64.05 scripts/torrent.b64.06 scripts/torrent.b64.07 | base64 -d | tar xJf -
+          git checkout -- .github/workflows/build.yml
           curl -fsSL -o /tmp/it.tar.gz https://github.com/gtfunes/itransmission-ios/archive/48fdfb0848a6dcb5b90792019b26c95e8c81f000.tar.gz
           rm -rf /tmp/trhdr && mkdir -p /tmp/trhdr
           tar xzf /tmp/it.tar.gz -C /tmp/trhdr --strip-components=1 --wildcards '*/libraries/include/arm64/libtransmission/*.h'
@@ -23,7 +24,7 @@ jobs:
           echo "headers: $count"
           test "$count" -eq 54
           cat scripts/torrent-notices.txt >> Resources/ThirdPartyNotices.txt
-          rm -f scripts/torrent.b64.0* scripts/torrent-notices.txt .github/workflows/apply-torrent.yml
+          rm -f scripts/torrent.b64.0* scripts/torrent-notices.txt
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
