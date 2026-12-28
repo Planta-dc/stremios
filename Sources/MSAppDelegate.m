@@ -4,7 +4,6 @@
 #import "MSCatalogDetailViewController.h"
 #import "MSStreamListViewController.h"
 #import "MSSettingsViewController.h"
-#import "MSDownloadsViewController.h"
 #import "MSMedia.h"
 #import "MSTheme.h"
 #import "MSAddonImporter.h"
@@ -36,10 +35,9 @@
     };
     MSCatalogViewController *browse = [[MSCatalogViewController alloc] initWithCatalogClient:MSCatalogClient.sharedClient demoCatalog:catalog videoSelection:selection];
     MSBrowseViewController *library = [[MSBrowseViewController alloc] initWithCatalog:catalog libraryOnly:YES videoSelection:selection];
-    MSDownloadsViewController *downloads = [MSDownloadsViewController new];
     MSSettingsViewController *settings = [[MSSettingsViewController alloc] initWithCatalog:catalog];
     NSMutableArray *controllers = [NSMutableArray array];
-    for (UIViewController *root in @[browse, library, downloads, settings]) {
+    for (UIViewController *root in @[browse, library, settings]) {
         MSNavigationController *navigation = [[MSNavigationController alloc] initWithRootViewController:root];
         MSApplyNavigationStyle(navigation);
         [controllers addObject:navigation];
