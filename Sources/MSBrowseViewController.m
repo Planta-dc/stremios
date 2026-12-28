@@ -14,7 +14,7 @@
 @property(nonatomic, strong) UILabel *nameLabel;
 @property(nonatomic, strong) UILabel *infoLabel;
 @property(nonatomic, strong) UILabel *placeholder;
-@property(nonatomic) id<MSCancellable> request;
+@property(nonatomic, strong) id<MSCancellable> request;
 @property(nonatomic) NSUInteger generation;
 - (void)configureRecord:(NSDictionary *)record;
 - (void)cancelPoster;
@@ -154,9 +154,12 @@
 - (void)reloadItems {
     if (self.libraryOnly && self.modeControl.selectedSegmentIndex == 3) return;
     MSLibraryStore *store = MSLibraryStore.sharedStore;
-    if (self.libraryOnly) self.visibleRecords = self.modeControl.selectedSegmentIndex == 1 ? store.favoriteRecords : self.modeControl.selectedSegmentIndex == 2 ? store.recentRecords : store.continueWatchingRecords;
-    self.collectionView.hidden = self.libraryOnly && self.modeControl.selectedSegmentIndex == 3;
-    else { NSMutableArray *records = [NSMutableArray array]; for (MSMedia *media in self.catalog) { NSDictionary *record = [store recordForIdentifier:media.identifier]; if (record) [records addObject:record]; } self.visibleRecords = records; }
+    if (self.libraryOnly) {
+        self.visibleRecords = self.modeControl.selectedSegmentIndex == 1 ? store.favoriteRecords : self.modeControl.selectedSegmentIndex == 2 ? store.recentRecords : store.continueWatchingRecords;
+        self.collectionView.hidden = self.modeControl.selectedSegmentIndex == 3;
+    } else {
+        NSMutableArray *records = [NSMutableArray array]; for (MSMedia *media in self.catalog) { NSDictionary *record = [store recordForIdentifier:media.identifier]; if (record) [records addObject:record]; } self.visibleRecords = records;
+    }
     // Retire the bundled test film from regular UI without deleting saved data.
     self.visibleRecords = [self.visibleRecords filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *record, NSDictionary *bindings) { (void)bindings; return ![record[@"videoID"] isEqualToString:@"demo:big-buck-bunny"]; }]];
     UILabel *empty = MSLabel(UIFontTextStyleBody, MSSecondaryColor()); empty.textAlignment = NSTextAlignmentCenter;
