@@ -1,6 +1,7 @@
 #import "MSTorrents.h"
 #import "MSCompat.h"
 #import <UIKit/UIKit.h>
+#import <string.h>
 #import "libtransmission/transmission.h"
 #import "libtransmission/variant.h"
 #import "libtransmission/quark.h"
@@ -18,6 +19,17 @@ static NSString * const MSTaskFilesChosenKey = @"filesChosen";
 static NSString * const MSTaskPausedKey = @"paused";
 static NSString * const MSTaskCompleteKey = @"complete";
 static NSString * const MSTaskAddedKey = @"addedAt";
+static NSString * const MSTaskWarningKey = @"warning";
+
+// libtransmission strings come from peers and trackers. Never trust their bytes.
+static NSString *MSUTF8Text(const char *text, NSUInteger limit) {
+    if (!text || !text[0]) return @"";
+    size_t length = strlen(text);
+    NSString *string = [[NSString alloc] initWithBytes:text length:length encoding:NSUTF8StringEncoding];
+    if (!string) string = [[NSString alloc] initWithBytes:text length:length encoding:NSISOLatin1StringEncoding];
+    if (!string) return @"";
+    return limit && string.length > limit ? [[string substringToIndex:limit] stringByAppendingString:@"…"] : string;
+}
 
 static BOOL MSIsVideoFile(NSString *name) {
     static NSSet *extensions;
@@ -29,11 +41,15 @@ static BOOL MSIsVideoFile(NSString *name) {
 }
 
 @interface MSTorrentTask ()
-@property(nonatomic, copy, readwrite) NSString *identifier, *magnet, *name, *mediaTitle, *videoIdentifier, *state, *errorText;
-@property(nonatomic, readwrite) NSInteger fileIndex, etaSeconds;
-@property(nonatomic, readwrite) double progress, bytesPerSecond;
-@property(nonatomic, readwrite) unsigned long long downloadedBytes, totalBytes;
+@property(nonatomic, copy, readwrite) NSString *identifier, *magnet, *name, *mediaTitle, *videoIdentifier, *state, *errorText, *hashString, *torrentName, *comment, *creator;
+@property(nonatomic, copy, readwrite, nullable) NSString *warning;
 @property(nonatomic, strong, readwrite, nullable) NSURL *fileURL;
+@property(nonatomic, strong, readwrite, nullable) NSDate *addedDate, *createdDate;
+@property(nonatomic, readwrite) NSInteger fileIndex, etaSeconds, peersConnected, trackerSeeders, trackerLeechers;
+@property(nonatomic, readwrite) NSUInteger fileCount, pieceCount, pieceSize;
+@property(nonatomic, readwrite) double progress, bytesPerSecond, uploadBytesPerSecond, shareRatio;
+@property(nonatomic, readwrite) unsigned long long downloadedBytes, totalBytes, torrentBytes, uploadedBytes;
+@property(nonatomic, copy, readwrite) NSArray<NSDictionary *> *files, *trackers;
 @property(nonatomic, readwrite, getter=isComplete) BOOL complete;
 @property(nonatomic, readwrite, getter=isPaused) BOOL paused;
 @end
@@ -103,10 +119,14 @@ static BOOL MSIsVideoFile(NSString *name) {
         NSMutableDictionary *record = [item mutableCopy];
         if (![record[MSTaskIdentifierKey] isKindOfClass:NSString.class] || ![record[MSTaskMagnetKey] isKindOfClass:NSString.class]) continue;
         if (![record[MSTaskMagnetKey] hasPrefix:@"magnet:"]) continue;
+        // Keep the paused and finished state. A download that already finished
+        // must not start again when the app opens.
+        BOOL paused = [record[MSTaskPausedKey] isKindOfClass:NSNumber.class] && [record[MSTaskPausedKey] boolValue];
+        BOOL complete = [record[MSTaskCompleteKey] isKindOfClass:NSNumber.class] && [record[MSTaskCompleteKey] boolValue];
         [record setObject:@(-1) forKey:MSTaskChosenFileKey];
         [record setObject:@NO forKey:MSTaskFilesChosenKey];
-        [record setObject:@NO forKey:MSTaskCompleteKey];
-        [record setObject:@NO forKey:MSTaskPausedKey];
+        [record setObject:@(complete) forKey:MSTaskCompleteKey];
+        [record setObject:@(paused) forKey:MSTaskPausedKey];
         [_records addObject:record];
     }
 }
@@ -144,15 +164,19 @@ static BOOL MSIsVideoFile(NSString *name) {
 - (void)attachRecord:(NSMutableDictionary *)record {
     NSString *identifier = record[MSTaskIdentifierKey];
     if (_handles[identifier]) return;
+    BOOL paused = [record[MSTaskPausedKey] boolValue];
+    BOOL complete = [record[MSTaskCompleteKey] boolValue];
+    // A paused or finished task is created stopped and never started here.
+    BOOL shouldRun = !paused && !complete;
     tr_ctor *ctor = tr_ctorNew(_session);
     int parsed = tr_ctorSetMetainfoFromMagnetLink(ctor, [record[MSTaskMagnetKey] UTF8String]);
-    tr_ctorSetPaused(ctor, TR_FORCE, ![record[MSTaskPausedKey] boolValue] ? false : true);
+    tr_ctorSetPaused(ctor, TR_FORCE, !shouldRun);
     tr_ctorSetDownloadDir(ctor, TR_FORCE, self.downloadDirectory.UTF8String);
     tr_torrent *torrent = parsed == TR_PARSE_OK ? tr_torrentNew(ctor, NULL, NULL) : NULL;
     tr_ctorFree(ctor);
     if (!torrent) return;
     _handles[identifier] = [NSValue valueWithPointer:torrent];
-    if (![record[MSTaskPausedKey] boolValue]) tr_torrentStart(torrent);
+    if (shouldRun) tr_torrentStart(torrent);
 }
 
 - (void)scheduleTimer {
@@ -182,7 +206,7 @@ static BOOL MSIsVideoFile(NSString *name) {
     return nil;
 }
 
-- (MSTorrentTask *)addMagnet:(NSString *)magnet name:(NSString *)name fileIndex:(NSInteger)fileIndex mediaTitle:(NSString *)mediaTitle videoIdentifier:(NSString *)videoIdentifier {
+- (MSTorrentTask *)addMagnet:(NSString *)magnet name:(NSString *)name fileIndex:(NSInteger)fileIndex mediaTitle:(NSString *)mediaTitle videoIdentifier:(NSString *)videoIdentifier warning:(NSString *)warning {
     if (![magnet hasPrefix:@"magnet:"] || ![magnet containsString:@"xt=urn:btih:"]) return nil;
     [self start];
     if (!_session) return nil;
@@ -192,6 +216,8 @@ static BOOL MSIsVideoFile(NSString *name) {
         MSTaskVideoIdentifierKey:videoIdentifier ?: @"", MSTaskRequestedFileKey:@(fileIndex),
         MSTaskChosenFileKey:@(-1), MSTaskFilesChosenKey:@NO, MSTaskPausedKey:@NO,
         MSTaskCompleteKey:@NO, MSTaskAddedKey:@([[NSDate date] timeIntervalSince1970])} mutableCopy];
+    NSString *safeWarning = warning.length > 500 ? [warning substringToIndex:500] : warning;
+    if (safeWarning.length) record[MSTaskWarningKey] = safeWarning;
     [_records insertObject:record atIndex:0];
     [self attachRecord:record];
     if (!_handles[identifier]) {
@@ -209,7 +235,7 @@ static BOOL MSIsVideoFile(NSString *name) {
 - (void)pauseTask:(MSTorrentTask *)task {
     NSMutableDictionary *record = [self recordWithIdentifier:task.identifier];
     tr_torrent *torrent = [self torrentForIdentifier:task.identifier];
-    if (!record || !torrent) return;
+    if (!record || !torrent || task.isComplete) return;
     tr_torrentStop(torrent);
     record[MSTaskPausedKey] = @YES;
     _dirty = YES; [self saveRecords]; [self refresh];
@@ -218,7 +244,7 @@ static BOOL MSIsVideoFile(NSString *name) {
 - (void)resumeTask:(MSTorrentTask *)task {
     NSMutableDictionary *record = [self recordWithIdentifier:task.identifier];
     tr_torrent *torrent = [self torrentForIdentifier:task.identifier];
-    if (!record || !torrent) return;
+    if (!record || !torrent || task.isComplete) return;
     record[MSTaskPausedKey] = @NO;
     tr_torrentStart(torrent);
     _dirty = YES; [self saveRecords]; [self refresh];
@@ -292,6 +318,53 @@ static BOOL MSIsVideoFile(NSString *name) {
     _dirty = YES;
 }
 
+#pragma mark - Torrent details
+
+- (void)fillInfo:(const tr_info *)info intoTask:(MSTorrentTask *)task chosen:(NSInteger)chosen {
+    if (!info) return;
+    task.hashString = MSUTF8Text(info->hashString, 0);
+    NSString *torrentName = MSUTF8Text(info->name, 300);
+    if (torrentName.length) task.torrentName = torrentName;
+    task.torrentBytes = info->totalSize;
+    task.fileCount = info->fileCount;
+    task.pieceCount = info->pieceCount;
+    task.pieceSize = info->pieceSize;
+    task.comment = MSUTF8Text(info->comment, 2000);
+    task.creator = MSUTF8Text(info->creator, 300);
+    task.createdDate = info->dateCreated > 0 ? [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)info->dateCreated] : nil;
+    NSMutableArray<NSDictionary *> *files = [NSMutableArray array];
+    NSUInteger limit = MIN((NSUInteger)info->fileCount, (NSUInteger)300);
+    for (tr_file_index_t i = 0; i < info->fileCount && files.count < limit; i++) {
+        const tr_file *file = &info->files[i];
+        NSString *name = MSUTF8Text(file->name, 1024);
+        if (!name.length) name = [NSString stringWithFormat:@"File %u", (unsigned)(i + 1)];
+        [files addObject:@{@"name": name, @"size": @(file->length), @"selected": @((NSInteger)i == chosen)}];
+    }
+    task.files = files;
+}
+
+- (void)fillTrackersForTorrent:(tr_torrent *)torrent intoTask:(MSTorrentTask *)task {
+    int count = 0;
+    tr_tracker_stat *stats = tr_torrentTrackers(torrent, &count);
+    if (!stats) return;
+    NSMutableArray<NSDictionary *> *trackers = [NSMutableArray array];
+    NSInteger seeders = -1, leechers = -1;
+    for (int i = 0; i < count && trackers.count < 50; i++) {
+        tr_tracker_stat *entry = &stats[i];
+        NSString *host = MSUTF8Text(entry->host, 200);
+        NSString *url = MSUTF8Text(entry->announce, 1024);
+        if (!url.length) url = host;
+        if (!url.length) continue;
+        if (entry->seederCount > seeders) seeders = entry->seederCount;
+        if (entry->leecherCount > leechers) leechers = entry->leecherCount;
+        [trackers addObject:@{@"url": url, @"host": host.length ? host : url, @"seeders": @(entry->seederCount), @"leechers": @(entry->leecherCount)}];
+    }
+    tr_torrentTrackersFree(stats, count);
+    task.trackers = trackers;
+    task.trackerSeeders = seeders;
+    task.trackerLeechers = leechers;
+}
+
 #pragma mark - Refresh
 
 - (void)refresh {
@@ -306,6 +379,15 @@ static BOOL MSIsVideoFile(NSString *name) {
         task.name = record[MSTaskNameKey];
         task.mediaTitle = record[MSTaskMediaTitleKey];
         task.videoIdentifier = record[MSTaskVideoIdentifierKey];
+        task.torrentName = task.name;
+        task.hashString = @"";
+        task.comment = @"";
+        task.creator = @"";
+        task.files = @[];
+        task.trackers = @[];
+        task.warning = [record[MSTaskWarningKey] isKindOfClass:NSString.class] ? record[MSTaskWarningKey] : nil;
+        task.trackerSeeders = -1;
+        task.trackerLeechers = -1;
         task.state = @"queued";
         task.fileIndex = -1;
 
@@ -320,6 +402,8 @@ static BOOL MSIsVideoFile(NSString *name) {
             if (chosen >= 0) [self applyChosenFile:chosen inTorrent:torrent record:record];
         }
         task.fileIndex = chosen;
+        [self fillInfo:tr_torrentInfo(torrent) intoTask:task chosen:chosen];
+        [self fillTrackersForTorrent:torrent intoTask:task];
 
         const tr_stat *stat = tr_torrentStat(torrent);
         double progress = stat ? stat->percentDone : 0;
@@ -329,6 +413,11 @@ static BOOL MSIsVideoFile(NSString *name) {
         task.downloadedBytes = stat ? (stat->sizeWhenDone - MIN(stat->sizeWhenDone, stat->leftUntilDone)) : 0;
         task.bytesPerSecond = stat ? stat->rawDownloadSpeed_KBps * 1024.0 : 0;
         task.etaSeconds = stat ? stat->eta : TR_ETA_NOT_AVAIL;
+        task.uploadedBytes = stat ? stat->uploadedEver : 0;
+        task.uploadBytesPerSecond = stat ? stat->rawUploadSpeed_KBps * 1024.0 : 0;
+        task.shareRatio = stat ? stat->ratio : TR_RATIO_NA;
+        task.peersConnected = stat ? stat->peersConnected : 0;
+        task.addedDate = stat && stat->addedDate > 0 ? [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)stat->addedDate] : nil;
 
         if (hasMetadata && chosen >= 0) {
             const tr_info *info = tr_torrentInfo(torrent);
@@ -341,33 +430,43 @@ static BOOL MSIsVideoFile(NSString *name) {
         BOOL complete = task.fileURL != nil && task.progress >= 0.999;
         BOOL paused = [record[MSTaskPausedKey] boolValue];
         if (complete) {
-            record[MSTaskCompleteKey] = @YES;
+            if (![record[MSTaskCompleteKey] boolValue]) { record[MSTaskCompleteKey] = @YES; _dirty = YES; }
             if (stat && stat->activity != TR_STATUS_STOPPED && !paused) tr_torrentStop(torrent);
             task.state = @"complete";
             task.progress = 1;
             task.etaSeconds = TR_ETA_NOT_AVAIL;
             task.bytesPerSecond = 0;
-        } else if (paused) {
-            task.state = @"paused";
-            task.bytesPerSecond = 0;
-        } else if (!hasMetadata) {
-            task.state = @"metadata";
-            task.totalBytes = 0;
-            task.downloadedBytes = 0;
-        } else if (stat) {
-            switch (stat->activity) {
-                case TR_STATUS_CHECK_WAIT:
-                case TR_STATUS_CHECK: task.state = @"verifying"; task.bytesPerSecond = 0; break;
-                case TR_STATUS_DOWNLOAD: task.state = @"downloading"; break;
-                case TR_STATUS_DOWNLOAD_WAIT:
-                case TR_STATUS_SEED_WAIT: task.state = @"queued"; task.bytesPerSecond = 0; break;
-                case TR_STATUS_SEED: task.state = @"complete"; break;
-                case TR_STATUS_STOPPED:
-                default: task.state = @"queued"; task.bytesPerSecond = 0; break;
+            task.uploadBytesPerSecond = 0;
+        } else {
+            if ([record[MSTaskCompleteKey] boolValue]) {
+                // The file was removed or is not complete any more.
+                record[MSTaskCompleteKey] = @NO;
+                _dirty = YES;
+                if (!paused && stat && stat->activity == TR_STATUS_STOPPED) tr_torrentStart(torrent);
             }
-            if (stat->error != TR_STAT_OK && stat->errorString[0]) {
-                NSString *message = [NSString stringWithUTF8String:stat->errorString];
-                if (message.length) { task.errorText = message; task.state = @"failed"; task.bytesPerSecond = 0; }
+            if (paused) {
+                task.state = @"paused";
+                task.bytesPerSecond = 0;
+                task.uploadBytesPerSecond = 0;
+            } else if (!hasMetadata) {
+                task.state = @"metadata";
+                task.totalBytes = 0;
+                task.downloadedBytes = 0;
+            } else if (stat) {
+                switch (stat->activity) {
+                    case TR_STATUS_CHECK_WAIT:
+                    case TR_STATUS_CHECK: task.state = @"verifying"; task.bytesPerSecond = 0; break;
+                    case TR_STATUS_DOWNLOAD: task.state = @"downloading"; break;
+                    case TR_STATUS_DOWNLOAD_WAIT:
+                    case TR_STATUS_SEED_WAIT: task.state = @"queued"; task.bytesPerSecond = 0; break;
+                    case TR_STATUS_SEED: task.state = @"complete"; break;
+                    case TR_STATUS_STOPPED:
+                    default: task.state = @"queued"; task.bytesPerSecond = 0; break;
+                }
+                if (stat->error != TR_STAT_OK && stat->errorString[0]) {
+                    NSString *message = MSUTF8Text(stat->errorString, 400);
+                    if (message.length) { task.errorText = message; task.state = @"failed"; task.bytesPerSecond = 0; }
+                }
             }
         }
         task.complete = complete;

@@ -15,6 +15,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,readonly) NSInteger torrentFileIndex;
 /// Audio labels known to require the bundled decoder, even inside MP4.
 @property(nonatomic,readonly) BOOL prefersVLC;
+/// Set when the reported video format may not play properly with the bundled
+/// VLC version on this iPad. Shown as a warning, not only as a block.
+@property(nonatomic,copy,readonly,nullable) NSString *playbackWarning;
 @property(nonatomic,copy,readonly) NSArray<NSDictionary *> *providedSubtitles;
 @property(nonatomic,copy,readonly) NSDictionary<NSString *, NSString *> *subtitleExtras;
 + (nullable instancetype)streamWithDictionary:(NSDictionary *)dictionary addonName:(NSString *)name;

@@ -187,6 +187,12 @@ int main(void) {
         check([source.sourceFingerprint hasPrefix:@"sha256:"] && source.sourceFingerprint.length==71 && ![source.sourceFingerprint containsString:@"token"],"persistable source identity is opaque digest only");
         source=stream(@{@"url":@"https://example.invalid/video.mp4",@"name":@"1080p HEVC x265"});
         check(!source.canAttemptPlayback && [source.codecLabel containsString:@"HEVC"],"HEVC incompatibility is visible separately from 1080p resolution");
+        check([source.playbackWarning containsString:@"HEVC"] && [source.playbackWarning containsString:@"VLC"] && [source.compatibility isEqualToString:source.playbackWarning],"unsupported codec carries a visible VLC warning");
+        source=stream(@{@"url":@"https://example.invalid/video.mp4",@"name":@"1080p H.264"});
+        check(source.canAttemptPlayback && source.playbackWarning==nil,"H.264 source carries no VLC warning");
+        source=stream(@{@"infoHash":@"0000000000000000000000000000000000000000",@"fileIdx":@0,@"name":@"1080p AV1"});
+        check(source.isTorrent && !source.canAttemptPlayback && source.playbackWarning.length && [source.playbackWarning containsString:@"AV1"],"torrent source keeps the codec warning for download review");
+        source=stream(@{@"url":@"https://example.invalid/video.mp4",@"name":@"1080p HEVC x265"});
         check(![source matchesProvider:nil resolution:@"1080p" compatibleOnly:YES] && [source matchesProvider:nil resolution:@"1080p" compatibleOnly:NO],"compatible-only hides unsupported rows but show-all retains them");
         source=stream(@{@"url":@"https://example.invalid/video.mp4"});
         check(!source.reportedResolution.length && [source matchesProvider:nil resolution:@"unreported" compatibleOnly:YES],"unreported resolution is explicit filter value rather than guessed quality");

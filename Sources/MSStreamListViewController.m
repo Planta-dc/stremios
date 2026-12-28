@@ -247,9 +247,9 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
     MSStreamCell *cell = [tableView dequeueReusableCellWithIdentifier:@"stream"] ?: [[MSStreamCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"stream"];
     MSStream *stream = self.filteredStreams[path.row]; cell.nameLabel.text = stream.name;
     NSString *match = [stream.sourceFingerprint isEqualToString:self.savedFingerprint] ? @"Previously played · " : [self isPreferred:stream] ? @"Same release group · " : @"";
-    NSString *kind = stream.isTorrent ? @"Download · " : stream.canAttemptPlayback ? @"" : @"Unsupported · ";
+    NSString *kind = [NSString stringWithFormat:@"%@%@%@",stream.isTorrent ? @"Download · " : @"",stream.playbackWarning.length ? @"Not compatible · " : @"",(!stream.canAttemptPlayback && !stream.playbackWarning.length) ? @"Unsupported · " : @""];
     cell.sourceLabel.text = [NSString stringWithFormat:@"%@%@ · %@\n%@%@",match,stream.reportedResolution.length ? stream.reportedResolution : @"Resolution unreported",stream.codecLabel,kind,stream.detail];
-    cell.accessibilityLabel = [NSString stringWithFormat:@"%@. %@",cell.nameLabel.text,cell.sourceLabel.text]; cell.accessibilityHint = stream.isTorrent ? @"Review and choose Download" : stream.canAttemptPlayback ? @"Review and choose Play" : stream.compatibility; return cell;
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@. %@",cell.nameLabel.text,cell.sourceLabel.text]; cell.accessibilityHint = stream.playbackWarning.length ? stream.playbackWarning : stream.isTorrent ? @"Review and choose Download" : stream.canAttemptPlayback ? @"Review and choose Play" : stream.compatibility; return cell;
 }
 - (NSDictionary *)libraryMetadata {
     NSMutableDictionary *record = [@{@"metadataID":self.metadata.identifier,@"type":self.metadata.type,@"title":self.metadata.title,@"releaseInfo":self.metadata.releaseInfo ?: @""} mutableCopy];
@@ -360,9 +360,12 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
             (void)action;
             typeof(self) self = weakSelf; if (!self) return;
             NSString *title = self.episode ? [NSString stringWithFormat:@"%@ · S%ld E%ld",self.metadata.title,(long)self.episode.season,(long)self.episode.episode] : self.metadata.title;
-            MSTorrentTask *task = [MSTorrents.sharedManager addMagnet:stream.torrentMagnet name:stream.filename.length ? stream.filename : stream.name fileIndex:stream.torrentFileIndex mediaTitle:title videoIdentifier:self.videoIdentifier];
+            MSTorrentTask *task = [MSTorrents.sharedManager addMagnet:stream.torrentMagnet name:stream.filename.length ? stream.filename : stream.name fileIndex:stream.torrentFileIndex mediaTitle:title videoIdentifier:self.videoIdentifier warning:stream.playbackWarning];
+            NSString *addedMessage = stream.playbackWarning.length
+                ? [NSString stringWithFormat:@"The file downloads while the app is open. Finished files are under Downloaded in the Downloads tab.\n\n%@", stream.playbackWarning]
+                : @"The file downloads while the app is open. Find it under Downloaded in the Downloads tab when it finishes.";
             UIAlertController *result = task
-                ? [UIAlertController alertControllerWithTitle:@"Added to Downloads" message:@"The file downloads while the app is open. Open the Downloads tab and play it when it finishes." preferredStyle:UIAlertControllerStyleAlert]
+                ? [UIAlertController alertControllerWithTitle:@"Added to Downloads" message:addedMessage preferredStyle:UIAlertControllerStyleAlert]
                 : [UIAlertController alertControllerWithTitle:@"Couldn’t add download" message:@"This torrent source could not be added. Choose another source or try again." preferredStyle:UIAlertControllerStyleAlert];
             [result addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
             [self presentViewController:result animated:YES completion:nil];

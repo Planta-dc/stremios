@@ -128,18 +128,27 @@ static NSString *MSRedactAddresses(NSString *text) {
     if (![@[@"mp4", @"mkv", @"avi", @"webm", @"m3u8"] containsObject:extension]) extension = stream.filename.pathExtension.lowercaseString;
     if ([@[@"mp4", @"mkv", @"avi", @"webm", @"m3u8"] containsObject:extension]) [formats addObject:[extension isEqualToString:@"m3u8"] ? @"HLS" : extension.uppercaseString];
     stream->_codecLabel = formats.count ? [formats componentsJoinedByString:@" · "] : @"Format unreported";
-    // Containers and common audio codecs are handled by VideoLAN; the A7
-    // still needs conversion for newer/heavier video formats.
+    // Containers and common audio codecs are handled by VideoLAN. Newer or
+    // heavier video formats may not play properly in the bundled VLC 3.1.5
+    // on an iOS 8 iPad, so they carry a visible warning.
     stream->_prefersVLC = MSHasLabel(labels,@"\\b(?:dts|truehd|flac|pcm)\\b");
-    BOOL needsConversion = MSHasLabel(labels,@"\\b(?:2160p|4k|hevc|h[ .]?265|x265|av1|vp9|hdr|10[ -]?bit)\\b");
+    NSMutableArray<NSString *> *unsupported = [NSMutableArray array];
+    if (MSHasLabel(labels,@"\\b(?:hevc|h[ .]?265|x265)\\b")) [unsupported addObject:@"HEVC / H.265"];
+    if (MSHasLabel(labels,@"\\bav1\\b")) [unsupported addObject:@"AV1"];
+    if (MSHasLabel(labels,@"\\bvp9\\b")) [unsupported addObject:@"VP9"];
+    if (MSHasLabel(labels,@"\\b(?:2160p|4k)\\b")) [unsupported addObject:@"4K"];
+    if (MSHasLabel(labels,@"\\b(?:hdr|10[ -]?bit)\\b")) [unsupported addObject:@"HDR / 10-bit"];
+    BOOL needsConversion = unsupported.count > 0;
+    NSString *warning = needsConversion ? [NSString stringWithFormat:@"Warning: %@ may not play properly with the VLC version on this iPad. Choose an H.264 source.", [unsupported componentsJoinedByString:@", "]] : nil;
+    stream->_playbackWarning = warning;
     if ([hints[@"proxyHeaders"] isKindOfClass:NSDictionary.class] && [hints[@"proxyHeaders"] count]) stream->_compatibility = @"Needs a header-aware playback helper.";
     else if (stream.isTorrent) {
-        if (needsConversion) stream->_compatibility = @"Reported format needs conversion on this iPad. Choose a smaller H.264 source.";
-        else { stream->_canAttemptPlayback = YES; stream->_compatibility = @"Downloads first. Play it from Downloads when it finishes."; }
+        if (needsConversion) stream->_compatibility = warning;
+        else { stream->_canAttemptPlayback = YES; stream->_compatibility = @"Downloads first. Play it from the Downloaded list when it finishes."; }
     }
     else if (raw[@"infoHash"] && !stream.URL) stream->_compatibility = @"This torrent source has no usable hash.";
     else if (!stream.URL) stream->_compatibility = @"No supported HTTPS video link.";
-    else if (needsConversion) stream->_compatibility = @"Reported format needs conversion on this iPad. Choose a 720p or 1080p H.264 source.";
+    else if (needsConversion) stream->_compatibility = warning;
     else { stream->_canAttemptPlayback = YES; stream->_compatibility = @"The video format is checked when you press Play."; }
     return stream;
 }
