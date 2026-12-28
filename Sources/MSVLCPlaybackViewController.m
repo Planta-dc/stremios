@@ -316,7 +316,11 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     self.statusPanel.hidden=NO; self.statusLabel.text=@"Loading…"; self.retryButton.hidden=YES; self.nextButton.hidden=YES; [self setControlsVisible:YES];
     self.captionMetadataRequested=NO; self.captionMetadataStatus=0; self.captionSourceHeight=0;
     VLCMedia *input=[VLCMedia mediaWithURL:self.media.streamURL]; [input addOptions:@{@"network-caching": @"1500"}];
-    if(MSPlaybackPreferences.sharedPreferences.subtitleVerticalOffset<=0.0001) { [self startPlaybackWithInput:input captionHeight:0]; return; }
+    // Downloaded (local) files are parsed before playback so their audio and
+    // subtitle track lists are available on iOS 8. Remote streams keep the
+    // fast path unless a non-default caption offset needs metadata.
+    BOOL needsParse = self.media.streamURL.isFileURL || MSPlaybackPreferences.sharedPreferences.subtitleVerticalOffset > 0.0001;
+    if (!needsParse) { [self startPlaybackWithInput:input captionHeight:0]; return; }
     // sub-margin belongs to VLC's video compositor, not UIKit/retina pixels.
     // Only a non-default position needs this bounded public metadata request.
     self.captionMetadataRequested=YES; self.captionMetadataStatus=1; self.pendingCaptionMedia=input; input.delegate=self;
@@ -421,10 +425,11 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     self.audioRestoreDeadline=self.lastAdvanceTime+5;
     [MSLibraryStore.sharedStore registerMetadata:self.media.libraryMetadata ?: @{} forVideoIdentifier:self.media.identifier];
     if (!self.resume) [MSLibraryStore.sharedStore clearPositionFor:self.media.identifier];
+    [self refreshTracks];
     self.player.audio.muted=NO; self.playButton.enabled=YES; self.subtitleButton.enabled=YES; self.statusPanel.hidden=YES;
     [self applyVideoLayout];
     MSVLCApplySubtitleLiveStyle(self.player,MSPlaybackPreferences.sharedPreferences);
-    [self refreshTracks]; [self.subtitles restoreSelectionForContentIdentifier:self.media.identifier]; [self recordStage:@"ready" code:0]; [self scheduleHide];
+    [self.subtitles restoreSelectionForContentIdentifier:self.media.identifier]; [self recordStage:@"ready" code:0]; [self scheduleHide];
 }
 - (void)tick {
     if (!self.player || self.closing || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive) return;
@@ -521,8 +526,11 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
         NSDictionary *saved=[MSLibraryStore.sharedStore playbackSelectionsForIdentifier:self.media.identifier][@"audio"];
         NSString *language=saved[@"language"] ?: MSPlaybackPreferences.sharedPreferences.preferredAudioLanguage;
         NSDictionary *match=nil; for(NSDictionary *track in audio) { BOOL same=[self language:track[@"language"] matches:language]; if([track[@"name"] isEqual:saved[@"displayName"]] && (same || !language.length)) { match=track; break; } if(!match && same)match=track; }
-        if(match)self.player.currentAudioTrackIndex=[match[@"id"] intValue];
-        self.restoredAudio=match!=nil || NSProcessInfo.processInfo.systemUptime>=self.audioRestoreDeadline;
+        // VLC can leave audio disabled when no language matches. Fall back to
+        // the first available track so downloaded videos have sound.
+        if(match) self.player.currentAudioTrackIndex=[match[@"id"] intValue];
+        else if (audio.count) self.player.currentAudioTrackIndex=[audio[0][@"id"] intValue];
+        self.restoredAudio=YES;
     }
     if(subtitleChanged) [self.subtitles refreshEmbeddedTracks];
 }
