@@ -1,0 +1,25 @@
+name: fix-parse
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          import re
+          p='Sources/MSVLCPlaybackViewController.m'
+          s=open(p).read()
+          s=re.sub(r'BOOL needsParse = .*?;', 'BOOL needsParse = MSPlaybackPreferences.sharedPreferences.subtitleVerticalOffset > 0.0001;', s, count=1)
+          open(p,'w').write(s)
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSVLCPlaybackViewController.m
+          git diff --cached --quiet || git commit -m "Fix VLC parse crash on iOS 8 for local files"
+          git push
