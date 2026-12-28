@@ -94,26 +94,52 @@ static MSSettingsCell *MSCatalogChoiceCell(UITableView *table, NSString *title, 
 }
 @end
 
-@interface MSCatalogExtraOptionsController : MSSettingsTableController <UISearchResultsUpdating>
+@interface MSCatalogExtraOptionsController : MSSettingsTableController <UISearchBarDelegate>
 @property(nonatomic,strong) MSAddonCatalogExtra *extra;
 @property(nonatomic,copy) NSArray<NSString *> *options;
 @property(nonatomic,copy) NSString *value;
-@property(nonatomic,strong) UISearchController *search;
+@property(nonatomic,strong) UISearchBar *searchBar;
 @property(nonatomic,copy) void(^selection)(NSString *);
 @end
 @implementation MSCatalogExtraOptionsController
 - (void)viewDidLoad {
-    [super viewDidLoad];self.options=self.extra.options;self.definesPresentationContext=YES;
+    [super viewDidLoad];self.options=self.extra.options;
     if(self.extra.options.count>20){
-        self.search=[[UISearchController alloc]initWithSearchResultsController:nil];self.search.searchResultsUpdater=self;self.search.obscuresBackgroundDuringPresentation=NO;
-        self.search.searchBar.placeholder=[@"Find " stringByAppendingString:self.title.lowercaseString];self.search.searchBar.barStyle=UIBarStyleBlack;
-        self.navigationItem.titleView=self.search.searchBar;
+        self.searchBar=[[UISearchBar alloc]init];
+        self.searchBar.placeholder=[@"Find " stringByAppendingString:self.title.lowercaseString];
+        self.searchBar.barStyle=UIBarStyleBlack;
+        self.searchBar.delegate=self;
+        self.searchBar.showsCancelButton=NO;
+        self.tableView.tableHeaderView=self.searchBar;
     }
 }
-- (void)updateSearchResultsForSearchController:(UISearchController *)controller {
-    NSString *query=[controller.searchBar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if(self.searchBar){
+        CGRect frame=self.searchBar.frame;
+        frame.size.width=self.tableView.bounds.size.width;
+        if(frame.size.height==0) frame.size.height=44.0;
+        self.searchBar.frame=frame;
+    }
+}
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    NSString *query=[searchText stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     self.options=query.length?[self.extra.options filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *option,NSDictionary *bindings){(void)bindings;return [option rangeOfString:query options:NSCaseInsensitiveSearch|NSDiacriticInsensitiveSearch].location!=NSNotFound;}]]:self.extra.options;
     [self.tableView reloadData];
+}
+- (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar {
+    searchBar.showsCancelButton=YES;
+}
+- (void)searchBarTextDidEndEditing:(UISearchBar *)searchBar {
+    searchBar.showsCancelButton=NO;
+}
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {
+    [searchBar resignFirstResponder];
+}
+- (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
+    searchBar.text=@"";
+    [self searchBar:searchBar textDidChange:@""];
+    [searchBar resignFirstResponder];
 }
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return self.options.count+(self.extra.isRequired?0:1); }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
