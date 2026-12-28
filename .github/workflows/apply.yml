@@ -1,0 +1,19 @@
+name: apply
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply patch
+        run: |
+          cat .apply/part.* | xz -d > /tmp/change.patch
+          git apply /tmp/change.patch
+          git add Sources
+          git -c user.name=bot -c user.email=bot@local commit -m "Harden Discover sheet presentation and outside-dismiss gesture for iPad 4 / iOS 8"
+          git push
