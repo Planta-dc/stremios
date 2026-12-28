@@ -161,6 +161,13 @@ jobs:
           echo "==> SDKs available:"
           ls -1 "$THEOS/sdks"
 
+      - name: Fetch prebuilt torrent libraries
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          export PATH="$THEOS/bin:$THEOS/toolchain/linux/iphone/bin:$PATH"
+          bash scripts/fetch-torrent-libs.sh
+
       - name: Restore MobileVLCKit cache
         if: ${{ inputs.use_cache }}
         uses: actions/cache@v4
