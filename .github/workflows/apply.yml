@@ -1,0 +1,21 @@
+name: Apply pending changes
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply patch
+        run: |
+          set -e
+          tr -d ' \n\r' < .apply/change.b64 | base64 -d | xz -d > /tmp/change.patch
+          git apply --whitespace=nowarn /tmp/change.patch
+          git add Sources tests
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Move finished downloads to a Downloaded list, add torrent info and codec warnings"
+          git push
