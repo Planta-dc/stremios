@@ -318,7 +318,7 @@ static NSDictionary *MSVLCLastRetirementDiagnostic;
     // Downloaded (local) files are parsed before playback so their audio and
     // subtitle track lists are available on iOS 8. Remote streams keep the
     // fast path unless a non-default caption offset needs metadata.
-    BOOL needsParse = self.media.streamURL.isFileURL || MSPlaybackPreferences.sharedPreferences.subtitleVerticalOffset > 0.0001;
+    BOOL needsParse = MSPlaybackPreferences.sharedPreferences.subtitleVerticalOffset > 0.0001;
     if (!needsParse) { [self startPlaybackWithInput:input captionHeight:0]; return; }
     // sub-margin belongs to VLC's video compositor, not UIKit/retina pixels.
     // Only a non-default position needs this bounded public metadata request.
