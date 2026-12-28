@@ -3,6 +3,8 @@
 #import "MSMedia.h"
 #import "MSTheme.h"
 #import "MSLibraryStore.h"
+#import "MSDownloadsViewController.h"
+#import "MSTorrents.h"
 #import "MSImageLoader.h"
 #import <math.h>
 #import "MSCompat.h"
@@ -12,7 +14,7 @@
 @property(nonatomic, strong) UILabel *nameLabel;
 @property(nonatomic, strong) UILabel *infoLabel;
 @property(nonatomic, strong) UILabel *placeholder;
-@property(nonatomic, strong) id<MSCancellable> request;
+@property(nonatomic) id<MSCancellable> request;
 @property(nonatomic) NSUInteger generation;
 - (void)configureRecord:(NSDictionary *)record;
 - (void)cancelPoster;
@@ -92,6 +94,8 @@
 @property(nonatomic) NSUInteger metadataGeneration;
 @property(nonatomic) BOOL libraryOnly;
 @property(nonatomic) BOOL visible;
+@property(nonatomic, strong) MSDownloadsViewController *downloadsController;
+@property(nonatomic, strong) UIView *downloadsView;
 @end
 @implementation MSBrowseViewController
 - (instancetype)initWithCatalog:(NSArray<MSMedia *> *)catalog libraryOnly:(BOOL)libraryOnly {
@@ -109,18 +113,29 @@
     [self.collectionView registerClass:MSPosterCell.class forCellWithReuseIdentifier:@"poster"];
     [self.collectionView registerClass:MSBrowseHeader.class forSupplementaryViewOfKind:UICollectionElementKindSectionHeader withReuseIdentifier:@"header"];
     if (self.libraryOnly) {
-        self.modeControl = [[UISegmentedControl alloc] initWithItems:@[@"Continue", @"Saved", @"History"]]; self.modeControl.selectedSegmentIndex = 0; self.modeControl.tintColor = MSAccentColor();
+        self.modeControl = [[UISegmentedControl alloc] initWithItems:@[@"Continue", @"Saved", @"History", @"Downloads"]]; self.modeControl.selectedSegmentIndex = 0; self.modeControl.tintColor = MSAccentColor();
         self.modeControl.accessibilityLabel = @"Library category";
         [self.modeControl.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
         [self.modeControl addTarget:self action:@selector(modeChanged) forControlEvents:UIControlEventValueChanged];
         [self.collectionView addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(libraryActions:)]];
+        self.downloadsController = [MSDownloadsViewController new];
+        [self addChildViewController:self.downloadsController];
+        self.downloadsView = self.downloadsController.view;
+        self.downloadsView.hidden = YES;
+        [self.view addSubview:self.downloadsView];
+        [self.downloadsController didMoveToParentViewController:self];
     }
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadLibrary:) name:MSLibraryDidChangeNotification object:nil];
+    if (self.libraryOnly) [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(downloadsChanged:) name:MSTorrentsDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(fontSizeChanged:) name:UIContentSizeCategoryDidChangeNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inactive:) name:UIApplicationWillResignActiveNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(active:) name:UIApplicationDidBecomeActiveNotification object:nil]; [self reloadItems];
 }
-- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; self.visible = YES; [self reloadItems]; }
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    self.downloadsView.frame = self.view.bounds;
+}
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; self.visible = YES; [self reloadItems]; [self updateDownloadsVisibility]; }
 - (void)viewWillDisappear:(BOOL)animated { [super viewWillDisappear:animated]; self.visible = NO; [self cancelPosters]; [self cancelMetadata]; }
 - (void)cancelPosters { for (MSPosterCell *cell in self.collectionView.visibleCells) [cell cancelPoster]; }
 - (void)cancelMetadata { self.metadataGeneration++; [self.metadataRequest cancel]; self.metadataRequest = nil; }
@@ -128,11 +143,19 @@
 - (void)active:(NSNotification *)notification { (void)notification; if (self.visible) [self reloadItems]; }
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 - (void)reloadLibrary:(NSNotification *)notification { (void)notification; if (self.isViewLoaded && self.visible) [self reloadItems]; }
+- (void)downloadsChanged:(NSNotification *)note { (void)note; if (!self.libraryOnly) return; NSInteger active = 0; for (MSTorrentTask *task in MSTorrents.sharedManager.tasks) if (!task.complete && !task.paused && ![task.state isEqualToString:@"failed"]) active++; self.tabBarItem.badgeValue = active ? [NSString stringWithFormat:@"%ld", (long)active] : nil; }
 - (void)fontSizeChanged:(NSNotification *)notification { (void)notification; [self.collectionView.collectionViewLayout invalidateLayout]; [self.collectionView reloadData]; }
-- (void)modeChanged { [self reloadItems]; [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.adjustedContentInset.top) animated:NO]; }
+- (void)modeChanged { [self updateDownloadsVisibility]; if (self.modeControl.selectedSegmentIndex == 3) { [self.downloadsController reload]; } else { [self reloadItems]; [self.collectionView setContentOffset:CGPointMake(0, -self.collectionView.adjustedContentInset.top) animated:NO]; } }
+- (void)updateDownloadsVisibility {
+    BOOL downloads = self.libraryOnly && self.modeControl.selectedSegmentIndex == 3;
+    self.collectionView.hidden = downloads;
+    self.downloadsView.hidden = !downloads;
+}
 - (void)reloadItems {
+    if (self.libraryOnly && self.modeControl.selectedSegmentIndex == 3) return;
     MSLibraryStore *store = MSLibraryStore.sharedStore;
     if (self.libraryOnly) self.visibleRecords = self.modeControl.selectedSegmentIndex == 1 ? store.favoriteRecords : self.modeControl.selectedSegmentIndex == 2 ? store.recentRecords : store.continueWatchingRecords;
+    self.collectionView.hidden = self.libraryOnly && self.modeControl.selectedSegmentIndex == 3;
     else { NSMutableArray *records = [NSMutableArray array]; for (MSMedia *media in self.catalog) { NSDictionary *record = [store recordForIdentifier:media.identifier]; if (record) [records addObject:record]; } self.visibleRecords = records; }
     // Retire the bundled test film from regular UI without deleting saved data.
     self.visibleRecords = [self.visibleRecords filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *record, NSDictionary *bindings) { (void)bindings; return ![record[@"videoID"] isEqualToString:@"demo:big-buck-bunny"]; }]];
