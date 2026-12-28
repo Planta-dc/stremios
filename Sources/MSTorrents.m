@@ -18,6 +18,7 @@ static NSString * const MSTaskChosenFileKey = @"chosenFile";
 static NSString * const MSTaskFilesChosenKey = @"filesChosen";
 static NSString * const MSTaskPausedKey = @"paused";
 static NSString * const MSTaskCompleteKey = @"complete";
+static NSString * const MSTaskFilePathKey = @"filePath";
 static NSString * const MSTaskAddedKey = @"addedAt";
 static NSString * const MSTaskWarningKey = @"warning";
 
@@ -315,6 +316,9 @@ static BOOL MSIsVideoFile(NSString *name) {
     free(all);
     record[MSTaskChosenFileKey] = @(index);
     record[MSTaskFilesChosenKey] = @YES;
+    if (info && index >= 0 && (tr_file_index_t)index < info->fileCount && info->files[index].name) {
+        record[MSTaskFilePathKey] = [NSString stringWithUTF8String:info->files[index].name];
+    }
     _dirty = YES;
 }
 
@@ -419,15 +423,26 @@ static BOOL MSIsVideoFile(NSString *name) {
         task.peersConnected = stat ? stat->peersConnected : 0;
         task.addedDate = stat && stat->addedDate > 0 ? [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)stat->addedDate] : nil;
 
-        if (hasMetadata && chosen >= 0) {
+        BOOL recordComplete = [record[MSTaskCompleteKey] boolValue];
+        NSString *storedPath = [record[MSTaskFilePathKey] isKindOfClass:NSString.class] ? record[MSTaskFilePathKey] : nil;
+        NSString *path = nil;
+        if (storedPath.length) {
+            path = [self.downloadDirectory stringByAppendingPathComponent:storedPath];
+        } else if (hasMetadata && chosen >= 0) {
             const tr_info *info = tr_torrentInfo(torrent);
-            NSString *path = info && (tr_file_index_t)chosen < info->fileCount ? [self pathForFile:&info->files[chosen] chosen:chosen inRecord:record] : nil;
-            if (path && [NSFileManager.defaultManager fileExistsAtPath:path] && task.progress >= 0.999) {
-                task.fileURL = [NSURL fileURLWithPath:path];
+            if (info && (tr_file_index_t)chosen < info->fileCount) {
+                path = [self pathForFile:&info->files[chosen] chosen:chosen inRecord:record];
+                if (info->files[chosen].name) {
+                    NSString *relative = [NSString stringWithUTF8String:info->files[chosen].name];
+                    if (relative.length) { ((NSMutableDictionary *)record)[MSTaskFilePathKey] = relative; _dirty = YES; }
+                }
             }
         }
+        if (path && [NSFileManager.defaultManager fileExistsAtPath:path] && (recordComplete || task.progress >= 0.999)) {
+            task.fileURL = [NSURL fileURLWithPath:path];
+        }
 
-        BOOL complete = task.fileURL != nil && task.progress >= 0.999;
+        BOOL complete = task.fileURL != nil && (recordComplete || task.progress >= 0.999);
         BOOL paused = [record[MSTaskPausedKey] boolValue];
         if (complete) {
             if (![record[MSTaskCompleteKey] boolValue]) { record[MSTaskCompleteKey] = @YES; _dirty = YES; }
