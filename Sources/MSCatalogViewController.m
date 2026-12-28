@@ -297,7 +297,27 @@ static UIFont *MSCatalogControlFont(UITraitCollection *traits) {
     if(self.presentedViewController||!self.filterExtras.count||self.searchPausesBrowseFilters)return;[self.searchBar resignFirstResponder];NSString *identity=self.selectedCatalog.identity;__weak typeof(self) weakSelf=self;
     MSCatalogFiltersViewController *filters=[[MSCatalogFiltersViewController alloc]initWithCatalog:self.selectedCatalog values:self.filterValues apply:^(NSDictionary *values){typeof(self) self=weakSelf;if(!self||![self.selectedCatalog.identity isEqualToString:identity])return;self.filterValues=[self validFilterValues:values catalog:self.selectedCatalog];[self persistSelection];[self updateCatalogControls];[self resetCatalogDebounced:NO];}];[self presentCatalogSheet:filters];
 }
-- (void)presentCatalogSheet:(UIViewController *)controller { UINavigationController *navigation=[[MSOutsideDismissNavigationController alloc]initWithRootViewController:controller];MSApplyNavigationStyle(navigation);navigation.modalPresentationStyle=UIModalPresentationFormSheet;navigation.preferredContentSize=controller.preferredContentSize;[self presentViewController:navigation animated:YES completion:nil]; }
+- (void)presentCatalogSheet:(UIViewController *)controller {
+    UINavigationController *navigation=[[MSOutsideDismissNavigationController alloc]initWithRootViewController:controller];
+    MSApplyNavigationStyle(navigation);
+    navigation.modalPresentationStyle=UIModalPresentationFormSheet;
+    navigation.preferredContentSize=[self normalizedSheetContentSizeForController:controller];
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+- (CGSize)normalizedSheetContentSizeForController:(UIViewController *)controller {
+    CGSize size=controller.preferredContentSize;
+    if(size.width<=0||size.height<=0){size=CGSizeMake(520,600);}
+    if(size.width<320)size.width=320;
+    if(size.height<440)size.height=440;
+    if([[UIDevice currentDevice] userInterfaceIdiom]==UIUserInterfaceIdiomPad){
+        CGFloat maxWidth=self.view.bounds.size.width-40;
+        CGFloat maxHeight=self.view.bounds.size.height-40;
+        if(size.width>maxWidth)size.width=maxWidth;
+        if(size.height>maxHeight)size.height=maxHeight;
+    }
+    return size;
+}
 - (void)clearFilters { self.filterValues=@{};[self persistSelection];[self updateCatalogControls];[self resetCatalogDebounced:NO]; }
 - (void)typeChanged { [self restoreCatalogSelection];[self resetCatalogDebounced:NO]; }
 - (void)addonsChanged:(NSNotification *)notification { (void)notification;[self restoreCatalogSelection];[self resetCatalogDebounced:NO]; }

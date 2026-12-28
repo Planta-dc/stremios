@@ -22,14 +22,22 @@
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
     if(gesture!=self.outsideDismissTap||self.outsideDismissPending||self.isBeingDismissed||self.presentedViewController||!self.view.window)return NO;
+    if(self.view.bounds.size.width<=0||self.view.bounds.size.height<=0)return NO;
     UIView *container=self.outsideDismissContainer;
     if(!container||touch.window!=self.view.window||![touch.view isDescendantOfView:container])return NO;
-    // Test the whole navigation sheet, including its bar and pushed filter
-    // screens. Inside taps and scrolling never enter this recognizer.
-    return !CGRectContainsPoint(self.view.bounds,[touch locationInView:self.view]);
+    CGPoint locationInContainer=[touch locationInView:container];
+    BOOL inside=NO;
+    if(container==self.view.superview){
+        inside=CGRectContainsPoint(self.view.frame,locationInContainer);
+    }else{
+        CGRect frameInContainer=[container convertRect:self.view.frame fromView:self.view.superview];
+        inside=CGRectContainsPoint(frameInContainer,locationInContainer);
+    }
+    return !inside;
 }
 - (void)outsideTapped:(UITapGestureRecognizer *)gesture {
     if(gesture.state!=UIGestureRecognizerStateRecognized||self.outsideDismissPending||self.isBeingDismissed||self.presentedViewController)return;
+    if(self.view.bounds.size.width<=0||self.view.bounds.size.height<=0)return;
     self.outsideDismissPending=YES;
     [self dismissViewControllerAnimated:YES completion:^{[self removeOutsideDismissGesture];}];
 }
