@@ -1,0 +1,60 @@
+name: patch-documents-dir
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          p='Sources/MSTorrents.m'
+          s=open(p).read()
+          edits=[
+            ('        [self createDirectories];\n        [self loadRecords];', '        [self createDirectories];\n        [self migrateDownloadsIfNeeded];\n        [self loadRecords];'),
+            ('- (NSString *)downloadDirectory { return [[self applicationSupportDirectory] stringByAppendingPathComponent:@"Downloads"]; }', '- (NSString *)documentDirectory {\n    NSURL *url = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;\n    return url.path;\n}\n- (NSString *)downloadDirectory { return [self.documentDirectory stringByAppendingPathComponent:@"Downloads"]; }'),
+          ]
+          for old,new in edits:
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          marker='- (void)loadRecords {'
+          assert s.count(marker)==1
+          m=[
+            "// Older versions kept downloads in Application Support. Move them into the",
+            "// Documents folder once so finished files stay playable.",
+            "- (void)migrateDownloadsIfNeeded {",
+            "    NSFileManager *fm = NSFileManager.defaultManager;",
+            "    NSString *oldPath = [[self applicationSupportDirectory] stringByAppendingPathComponent:@\"Downloads\"];",
+            "    NSString *newPath = self.downloadDirectory;",
+            "    if ([oldPath isEqualToString:newPath] || ![fm fileExistsAtPath:oldPath]) return;",
+            "    [fm createDirectoryAtPath:newPath withIntermediateDirectories:YES attributes:nil error:nil];",
+            "    for (NSString *name in [fm contentsOfDirectoryAtPath:oldPath error:nil] ?: @[]) {",
+            "        NSString *from = [oldPath stringByAppendingPathComponent:name];",
+            "        NSString *to = [newPath stringByAppendingPathComponent:name];",
+            "        if ([fm fileExistsAtPath:to]) continue;",
+            "        [fm moveItemAtPath:from toPath:to error:nil];",
+            "    }",
+            "    if ([fm contentsOfDirectoryAtPath:oldPath error:nil].count == 0) [fm removeItemAtPath:oldPath error:nil];",
+            "}",
+            "",
+            "- (void)loadRecords {",
+          ]
+          s=s.replace(marker, "\n".join(m), 1)
+          open(p,'w').write(s)
+          p='Resources/Info.plist'
+          h=open(p).read()
+          old="\t<key>UIDeviceFamily</key>"
+          new="\t<key>UIFileSharingEnabled</key>\n\t<true/>\n\t<key>UIDeviceFamily</key>"
+          assert h.count(old)==1
+          h=h.replace(old,new)
+          open(p,'w').write(h)
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSTorrents.m Resources/Info.plist
+          git diff --cached --quiet || git commit -m "Save downloaded files in the Documents folder"
+          git push
