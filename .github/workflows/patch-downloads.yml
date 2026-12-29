@@ -1,0 +1,67 @@
+name: patch-downloads
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          p='Sources/MSDownloadsViewController.m'
+          s=open(p).read()
+          edits=[
+            ('#import "MSTorrents.h"\n#import "MSMedia.h"\n#import "MSPlaybackRouting.h"\n#import "MSTheme.h"', '#import "MSTorrents.h"\n#import "MSTheme.h"'),
+            ('@property(nonatomic,strong) UISegmentedControl *modeControl;\n@property(nonatomic,copy) NSArray<MSTorrentTask *> *activeTasks, *doneTasks;', '@property(nonatomic,strong) UISegmentedControl *modeControl;\n@property(nonatomic,strong) UIDocumentInteractionController *documentController;\n@property(nonatomic,copy) NSArray<MSTorrentTask *> *activeTasks, *doneTasks;'),
+            ('cell.accessibilityHint = task.complete ? @"Review and choose Play" : @"Review download actions";', 'cell.accessibilityHint = task.complete ? @"Review and open in VLC" : @"Review download actions";'),
+            ('[sheet addAction:[UIAlertAction actionWithTitle:@"Play" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { (void)action; [weakSelf playTask:task]; }]];', '[sheet addAction:[UIAlertAction actionWithTitle:@"Open in VLC" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { (void)action; [weakSelf playTask:task]; }]];'),
+            ('NSString *title = task.complete ? @"Play" : task.paused ? @"Resume" : [task.state isEqualToString:@"failed"] ? @"Retry" : @"Pause";', 'NSString *title = task.complete ? @"Open in VLC" : task.paused ? @"Resume" : [task.state isEqualToString:@"failed"] ? @"Retry" : @"Pause";'),
+          ]
+          for old,new in edits:
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          o=[
+            "- (void)playTask:(MSTorrentTask *)task {",
+            "    NSURL *url = task.fileURL;",
+            "    if (!url) return;",
+            "    NSString *identifier = task.videoIdentifier.length ? task.videoIdentifier : task.identifier;",
+            "    NSString *title = task.mediaTitle.length ? task.mediaTitle : task.name;",
+            '    MSMedia *media = [MSMedia mediaWithIdentifier:identifier title:title type:@"movie" streamURL:url format:task.name subtitleExtras:@{}];',
+            '    UIViewController<MSPlaybackControlling> *player = MSMakePlaybackController(media, @"other", YES);',
+            "    [self presentViewController:player animated:YES completion:nil];",
+            "}",
+          ]
+          n=[
+            "// Completed torrent files are handed to the external VLC app through the",
+            "// system \"Open in\" menu. The in-app player is not used for downloads.",
+            "- (void)playTask:(MSTorrentTask *)task {",
+            "    NSURL *url = task.fileURL;",
+            "    if (!url) return;",
+            "    NSString *title = task.mediaTitle.length ? task.mediaTitle : task.name;",
+            "    UIDocumentInteractionController *controller = [UIDocumentInteractionController interactionControllerWithURL:url];",
+            "    controller.name = title;",
+            "    self.documentController = controller;",
+            "    CGRect anchor = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);",
+            "    BOOL shown = [controller presentOpenInMenuFromRect:anchor inView:self.view animated:YES];",
+            "    if (!shown) {",
+            "        self.documentController = nil;",
+            '        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"VLC not found" message:@"Install VLC from the App Store to play downloaded files." preferredStyle:UIAlertControllerStyleAlert];',
+            '        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];',
+            "        [self presentViewController:alert animated:YES completion:nil];",
+            "    }",
+            "}",
+          ]
+          old="\n".join(o); new="\n".join(n)
+          assert s.count(old)==1, "playTask"
+          s=s.replace(old,new)
+          open(p,'w').write(s)
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSDownloadsViewController.m
+          git diff --cached --quiet || git commit -m "Open completed downloads in external VLC"
+          git push
