@@ -105,7 +105,7 @@
     self.tableView.tableFooterView = footer;
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 3; }
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? self.builtIns.count : section == 1 ? self.custom.count : 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section == 0 ? self.builtIns.count : section == 1 ? self.custom.count : 3; }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return section == 0 ? @"Built-in" : section == 1 ? @"Your add-ons" : @"Add a connection"; }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return section == 1 && !self.custom.count ? @"Tap + to add a configured manifest address." : nil; }
 - (MSAddon *)addonAtIndexPath:(NSIndexPath *)indexPath { return indexPath.section == 0 ? self.builtIns[indexPath.row] : self.custom[indexPath.row]; }
@@ -121,8 +121,9 @@
     cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     if (indexPath.section==2) {
-        cell.textLabel.text=indexPath.row==0 ? @"Configured add-on link" : @"Connect TorBox";
-        cell.detailTextLabel.text=indexPath.row==0 ? @"Paste a manifest link from your provider." : @"Validate your API key, then choose a connector.";
+        if (indexPath.row==0) { cell.textLabel.text=@"Connect Torrentio"; cell.detailTextLabel.text=@"Add Torrentio sources. No account or web browser needed."; }
+        else if (indexPath.row==1) { cell.textLabel.text=@"Configured add-on link"; cell.detailTextLabel.text=@"Paste a manifest link from your provider."; }
+        else { cell.textLabel.text=@"Connect TorBox"; cell.detailTextLabel.text=@"Validate your API key, then choose a connector."; }
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; cell.accessibilityTraits=UIAccessibilityTraitButton; return cell;
     }
     MSAddon *addon = [self addonAtIndexPath:indexPath];
@@ -141,7 +142,8 @@
     [tableView deselectRowAtIndexPath:path animated:YES];
     if (self.loading || self.importing || self.presentedViewController) return;
     if (path.section==2) {
-        if (path.row==0) [self addAddon];
+        if (path.row==0) [self connectTorrentio];
+        else if (path.row==1) [self addAddon];
         else [self.navigationController pushViewController:[MSTorBoxSetupViewController new] animated:YES];
     } else if(path.section==1) [self showActionsForAddon:[self addonAtIndexPath:path] atIndexPath:path];
 }
@@ -156,6 +158,13 @@
     [self presentViewController:actions animated:YES completion:nil];
 }
 - (void)addAddon { self.editingAddon=nil; [self promptForAddon]; }
+// Add Torrentio's public manifest directly. This lets the iPad set up sources
+// without opening a web page in the old Safari browser.
+- (void)connectTorrentio {
+    if (self.loading || self.importing) return;
+    self.editingAddon = nil;
+    [self fetchManifest:[NSURL URLWithString:@"https://torrentio.strem.fun/manifest.json"]];
+}
 - (void)promptForAddon {
     if (self.loading || self.importing) return;
     if (self.presentedViewController) {
