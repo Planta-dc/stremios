@@ -1,0 +1,92 @@
+name: patch-shared-docs
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          def patch(path, edits):
+              s=open(path).read()
+              for old,new in edits:
+                  assert s.count(old)==1, (path, old[:60])
+                  s=s.replace(old,new)
+              open(path,'w').write(s)
+          old_dl='- (NSString *)downloadDirectory { return [self.documentDirectory stringByAppendingPathComponent:@"Downloads"]; }'
+          new_dl='\n'.join([
+            '// Use the shared Documents folder outside the app sandbox so downloaded files',
+            '// are visible to file managers and other apps on the iPad. Fall back to the',
+            "// app's own Documents folder if that location cannot be written.",
+            '- (NSString *)downloadDirectory {',
+            '    if (!_downloadDirectory) {',
+            '        NSString *shared = @"/var/mobile/Documents/StremIOS/Downloads";',
+            '        NSFileManager *fm = NSFileManager.defaultManager;',
+            '        if ([fm createDirectoryAtPath:shared withIntermediateDirectories:YES attributes:nil error:nil] && [fm isWritableFileAtPath:shared]) {',
+            '            _downloadDirectory = shared;',
+            '        } else {',
+            '            _downloadDirectory = [self.documentDirectory stringByAppendingPathComponent:@"Downloads"];',
+            '        }',
+            '    }',
+            '    return _downloadDirectory;',
+            '}',
+          ])
+          old_mig='\n'.join([
+            '// Older versions kept downloads in Application Support. Move them into the',
+            '// Documents folder once so finished files stay playable.',
+            '- (void)migrateDownloadsIfNeeded {',
+            '    NSFileManager *fm = NSFileManager.defaultManager;',
+            '    NSString *oldPath = [[self applicationSupportDirectory] stringByAppendingPathComponent:@"Downloads"];',
+            '    NSString *newPath = self.downloadDirectory;',
+            '    if ([oldPath isEqualToString:newPath] || ![fm fileExistsAtPath:oldPath]) return;',
+            '    [fm createDirectoryAtPath:newPath withIntermediateDirectories:YES attributes:nil error:nil];',
+            '    for (NSString *name in [fm contentsOfDirectoryAtPath:oldPath error:nil] ?: @[]) {',
+            '        NSString *from = [oldPath stringByAppendingPathComponent:name];',
+            '        NSString *to = [newPath stringByAppendingPathComponent:name];',
+            '        if ([fm fileExistsAtPath:to]) continue;',
+            '        [fm moveItemAtPath:from toPath:to error:nil];',
+            '    }',
+            '    if ([fm contentsOfDirectoryAtPath:oldPath error:nil].count == 0) [fm removeItemAtPath:oldPath error:nil];',
+            '}',
+          ])
+          new_mig='\n'.join([
+            '// Older versions kept downloads inside the app sandbox. Move them into the',
+            '// shared Documents folder once so finished files stay playable.',
+            '- (void)migrateDownloadsIfNeeded {',
+            '    NSFileManager *fm = NSFileManager.defaultManager;',
+            '    NSString *newPath = self.downloadDirectory;',
+            '    NSMutableArray<NSString *> *oldPaths = [NSMutableArray arrayWithObject:[[self applicationSupportDirectory] stringByAppendingPathComponent:@"Downloads"]];',
+            '    NSString *appDocumentsDownloads = [self.documentDirectory stringByAppendingPathComponent:@"Downloads"];',
+            '    if (![appDocumentsDownloads isEqualToString:newPath]) [oldPaths addObject:appDocumentsDownloads];',
+            '    for (NSString *oldPath in oldPaths) {',
+            '        if ([oldPath isEqualToString:newPath] || ![fm fileExistsAtPath:oldPath]) continue;',
+            '        [fm createDirectoryAtPath:newPath withIntermediateDirectories:YES attributes:nil error:nil];',
+            '        for (NSString *name in [fm contentsOfDirectoryAtPath:oldPath error:nil] ?: @[]) {',
+            '            NSString *from = [oldPath stringByAppendingPathComponent:name];',
+            '            NSString *to = [newPath stringByAppendingPathComponent:name];',
+            '            if ([fm fileExistsAtPath:to]) continue;',
+            '            [fm moveItemAtPath:from toPath:to error:nil];',
+            '        }',
+            '        if ([fm contentsOfDirectoryAtPath:oldPath error:nil].count == 0) [fm removeItemAtPath:oldPath error:nil];',
+            '    }',
+            '}',
+          ])
+          patch('Sources/MSTorrents.m', [
+            ('    BOOL _dirty;\n}', '    BOOL _dirty;\n    NSString *_downloadDirectory;\n}'),
+            (old_dl, new_dl),
+            (old_mig, new_mig),
+          ])
+          patch('Makefile', [
+            ('StremIOS_INSTALL_PATH = /Applications\n', 'StremIOS_INSTALL_PATH = /Applications\n\n# Jailbroken devices: run outside the app sandbox so downloads can use the\n# shared Documents folder at /var/mobile/Documents.\nStremIOS_CODESIGN_FLAGS = -S$(CURDIR)/Resources/StremIOS.entitlements\n'),
+          ])
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSTorrents.m Makefile Resources/StremIOS.entitlements
+          git diff --cached --quiet || git commit -m "Store downloads outside the sandbox and disable app sandbox"
+          git push
