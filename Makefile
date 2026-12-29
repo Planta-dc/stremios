@@ -61,6 +61,10 @@ StremIOS_LDFLAGS = -F$(VLCKIT_PARENT) -lbz2 -lc++ -lz -liconv \
 
 StremIOS_INSTALL_PATH = /Applications
 
+# Jailbroken devices: run outside the app sandbox so downloads can use the
+# shared Documents folder at /var/mobile/Documents.
+StremIOS_CODESIGN_FLAGS = -S$(CURDIR)/Resources/StremIOS.entitlements
+
 # Copy only runtime files. DemoCatalog.json, SVG sources and GeneratedIcons.h are
 # development inputs and stay out of the installed app.
 StremIOS_RESOURCE_FILES = Resources/Info.plist Resources/ThirdPartyNotices.txt \

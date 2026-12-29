@@ -65,6 +65,7 @@ static BOOL MSIsVideoFile(NSString *name) {
     NSMutableArray<MSTorrentTask *> *_tasks;
     NSTimer *_timer;
     BOOL _dirty;
+    NSString *_downloadDirectory;
 }
 
 + (instancetype)sharedManager {
@@ -104,7 +105,21 @@ static BOOL MSIsVideoFile(NSString *name) {
     NSURL *url = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     return url.path;
 }
-- (NSString *)downloadDirectory { return [self.documentDirectory stringByAppendingPathComponent:@"Downloads"]; }
+// Use the shared Documents folder outside the app sandbox so downloaded files
+// are visible to file managers and other apps on the iPad. Fall back to the
+// app's own Documents folder if that location cannot be written.
+- (NSString *)downloadDirectory {
+    if (!_downloadDirectory) {
+        NSString *shared = @"/var/mobile/Documents/StremIOS/Downloads";
+        NSFileManager *fm = NSFileManager.defaultManager;
+        if ([fm createDirectoryAtPath:shared withIntermediateDirectories:YES attributes:nil error:nil] && [fm isWritableFileAtPath:shared]) {
+            _downloadDirectory = shared;
+        } else {
+            _downloadDirectory = [self.documentDirectory stringByAppendingPathComponent:@"Downloads"];
+        }
+    }
+    return _downloadDirectory;
+}
 - (NSString *)sessionDirectory { return [[self applicationSupportDirectory] stringByAppendingPathComponent:@"TorrentSession"]; }
 - (NSString *)indexPath { return [[self applicationSupportDirectory] stringByAppendingPathComponent:@"downloads.json"]; }
 
@@ -116,21 +131,25 @@ static BOOL MSIsVideoFile(NSString *name) {
     }
 }
 
-// Older versions kept downloads in Application Support. Move them into the
-// Documents folder once so finished files stay playable.
+// Older versions kept downloads inside the app sandbox. Move them into the
+// shared Documents folder once so finished files stay playable.
 - (void)migrateDownloadsIfNeeded {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *oldPath = [[self applicationSupportDirectory] stringByAppendingPathComponent:@"Downloads"];
     NSString *newPath = self.downloadDirectory;
-    if ([oldPath isEqualToString:newPath] || ![fm fileExistsAtPath:oldPath]) return;
-    [fm createDirectoryAtPath:newPath withIntermediateDirectories:YES attributes:nil error:nil];
-    for (NSString *name in [fm contentsOfDirectoryAtPath:oldPath error:nil] ?: @[]) {
-        NSString *from = [oldPath stringByAppendingPathComponent:name];
-        NSString *to = [newPath stringByAppendingPathComponent:name];
-        if ([fm fileExistsAtPath:to]) continue;
-        [fm moveItemAtPath:from toPath:to error:nil];
+    NSMutableArray<NSString *> *oldPaths = [NSMutableArray arrayWithObject:[[self applicationSupportDirectory] stringByAppendingPathComponent:@"Downloads"]];
+    NSString *appDocumentsDownloads = [self.documentDirectory stringByAppendingPathComponent:@"Downloads"];
+    if (![appDocumentsDownloads isEqualToString:newPath]) [oldPaths addObject:appDocumentsDownloads];
+    for (NSString *oldPath in oldPaths) {
+        if ([oldPath isEqualToString:newPath] || ![fm fileExistsAtPath:oldPath]) continue;
+        [fm createDirectoryAtPath:newPath withIntermediateDirectories:YES attributes:nil error:nil];
+        for (NSString *name in [fm contentsOfDirectoryAtPath:oldPath error:nil] ?: @[]) {
+            NSString *from = [oldPath stringByAppendingPathComponent:name];
+            NSString *to = [newPath stringByAppendingPathComponent:name];
+            if ([fm fileExistsAtPath:to]) continue;
+            [fm moveItemAtPath:from toPath:to error:nil];
+        }
+        if ([fm contentsOfDirectoryAtPath:oldPath error:nil].count == 0) [fm removeItemAtPath:oldPath error:nil];
     }
-    if ([fm contentsOfDirectoryAtPath:oldPath error:nil].count == 0) [fm removeItemAtPath:oldPath error:nil];
 }
 
 - (void)loadRecords {
