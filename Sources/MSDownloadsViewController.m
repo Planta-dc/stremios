@@ -2,8 +2,6 @@
 #import <math.h>
 #import "MSDownloadInfoViewController.h"
 #import "MSTorrents.h"
-#import "MSMedia.h"
-#import "MSPlaybackRouting.h"
 #import "MSTheme.h"
 #import "MSCompat.h"
 
@@ -70,6 +68,7 @@ static NSString *MSDownloadStatus(MSTorrentTask *task) {
 
 @interface MSDownloadsViewController ()
 @property(nonatomic,strong) UISegmentedControl *modeControl;
+@property(nonatomic,strong) UIDocumentInteractionController *documentController;
 @property(nonatomic,copy) NSArray<MSTorrentTask *> *activeTasks, *doneTasks;
 @end
 
@@ -190,7 +189,7 @@ static NSString *MSDownloadStatus(MSTorrentTask *task) {
     cell.warningLabel.text = task.warning;
     cell.warningLabel.hidden = !task.warning.length;
     cell.accessibilityLabel = [NSString stringWithFormat:@"%@. %@%@", cell.nameLabel.text, cell.statusLabel.text, task.warning.length ? [NSString stringWithFormat:@". %@", task.warning] : @""];
-    cell.accessibilityHint = task.complete ? @"Review and choose Play" : @"Review download actions";
+    cell.accessibilityHint = task.complete ? @"Review and open in VLC" : @"Review download actions";
     return cell;
 }
 
@@ -204,7 +203,7 @@ static NSString *MSDownloadStatus(MSTorrentTask *task) {
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:task.mediaTitle.length ? task.mediaTitle : task.name message:message preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
     if (task.complete) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"Play" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { (void)action; [weakSelf playTask:task]; }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Open in VLC" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { (void)action; [weakSelf playTask:task]; }]];
     } else if (task.paused) {
         [sheet addAction:[UIAlertAction actionWithTitle:@"Resume" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { (void)action; [MSTorrents.sharedManager resumeTask:task]; }]];
     } else if ([task.state isEqualToString:@"failed"]) {
@@ -227,7 +226,7 @@ static NSString *MSDownloadStatus(MSTorrentTask *task) {
     MSTorrentTask *task = tasks[indexPath.row];
     __weak typeof(self) weakSelf = self;
     UITableViewRowAction *delete = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleDestructive title:@"Delete" handler:^(UITableViewRowAction *action, NSIndexPath *path) { (void)action; (void)path; [weakSelf confirmDelete:task]; }];
-    NSString *title = task.complete ? @"Play" : task.paused ? @"Resume" : [task.state isEqualToString:@"failed"] ? @"Retry" : @"Pause";
+    NSString *title = task.complete ? @"Open in VLC" : task.paused ? @"Resume" : [task.state isEqualToString:@"failed"] ? @"Retry" : @"Pause";
     UITableViewRowAction *toggle = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal title:title handler:^(UITableViewRowAction *action, NSIndexPath *path) {
         (void)action; (void)path;
         if (task.complete) [weakSelf playTask:task];
@@ -260,14 +259,23 @@ static NSString *MSDownloadStatus(MSTorrentTask *task) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+// Completed torrent files are handed to the external VLC app through the
+// system "Open in" menu. The in-app player is not used for downloads.
 - (void)playTask:(MSTorrentTask *)task {
     NSURL *url = task.fileURL;
     if (!url) return;
-    NSString *identifier = task.videoIdentifier.length ? task.videoIdentifier : task.identifier;
     NSString *title = task.mediaTitle.length ? task.mediaTitle : task.name;
-    MSMedia *media = [MSMedia mediaWithIdentifier:identifier title:title type:@"movie" streamURL:url format:task.name subtitleExtras:@{}];
-    UIViewController<MSPlaybackControlling> *player = MSMakePlaybackController(media, @"other", YES);
-    [self presentViewController:player animated:YES completion:nil];
+    UIDocumentInteractionController *controller = [UIDocumentInteractionController interactionControllerWithURL:url];
+    controller.name = title;
+    self.documentController = controller;
+    CGRect anchor = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    BOOL shown = [controller presentOpenInMenuFromRect:anchor inView:self.view animated:YES];
+    if (!shown) {
+        self.documentController = nil;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"VLC not found" message:@"Install VLC from the App Store to play downloaded files." preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    }
 }
 
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
