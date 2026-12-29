@@ -223,7 +223,7 @@ static NSString *MSTrimmed(id value) {
         if (networkError || !manifest) {
             // Network descriptions may contain the configured URL, so never display them.
             failure = MSTorrentioError(3, @"Torrentio could not be reached. Check Wi-Fi and try again.");
-        } else if (![MSAddonStore.sharedStore addManifest:manifest URL:URL error:&failure]) {
+        } else if (![MSAddonStore.sharedStore saveTorrentioManifest:manifest URL:URL error:&failure]) {
             // The store returns only deliberate, URL-free validation/storage messages.
         }
         if (failure) { self.statusText = failure.localizedDescription; [self.tableView reloadData]; return; }

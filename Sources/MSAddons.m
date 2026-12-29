@@ -261,6 +261,9 @@ static NSArray *MSConfigurationFields(id raw) {
 @property(nonatomic, copy, readwrite) NSArray<MSAddon *> *addons;
 @property(nonatomic, strong, readwrite) NSError *loadError;
 @property(nonatomic, copy) NSArray<MSAddon *> *builtIns;
+#ifndef MS_ADDON_STORE_TESTING
+- (void)seedDefaultTorrentioIfNeeded;
+#endif
 @end
 @implementation MSAddonStore
 + (instancetype)sharedStore { static MSAddonStore *store; static dispatch_once_t once; dispatch_once(&once, ^{ store = [MSAddonStore new]; }); return store; }
@@ -281,9 +284,30 @@ static NSArray *MSConfigurationFields(id raw) {
         [subtitles useConnectionIdentifier:@"30B97DE2-D386-4F82-BB7B-0D57E7100002"];
         cinemeta.builtIn = YES; subtitles.builtIn = YES; _builtIns = @[cinemeta, subtitles]; _addons = _builtIns;
         [self reloadWithError:nil];
+#ifndef MS_ADDON_STORE_TESTING
+        [self seedDefaultTorrentioIfNeeded];
+#endif
     }
     return self;
 }
+#ifndef MS_ADDON_STORE_TESTING
+// Add Torrentio once on first launch with options that fit the iPad 4, so
+// sources work without a browser or a copied link. The user can remove or
+// replace it later.
+- (void)seedDefaultTorrentioIfNeeded {
+    static NSString *const seededKey = @"MiniStream.torrentioDefaultSeeded";
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults boolForKey:seededKey] || self.loadError) return;
+    for (MSAddon *addon in self.addons) if ([addon.identifier isEqualToString:@"com.stremio.torrentio.addon"]) { [defaults setBool:YES forKey:seededKey]; return; }
+    NSURL *URL = [NSURL URLWithString:@"https://torrentio.strem.fun/qualityfilter=4k,hdrall,threed,scr,cam/manifest.json"];
+    NSDictionary *manifest = @{@"id":@"com.stremio.torrentio.addon", @"version":@"0.0.15", @"name":@"Torrentio",
+        @"types":@[@"movie", @"series", @"anime"], @"resources":@[@"stream"], @"idPrefixes":@[@"tt", @"kitsu"]};
+    NSError *error = nil;
+    if ([self addManifest:manifest URL:URL error:&error] || ([error.domain isEqualToString:@"MiniStreamAddons"] && error.code == 5)) {
+        [defaults setBool:YES forKey:seededKey];
+    }
+}
+#endif
 - (NSArray<MSAddonCatalog *> *)allCatalogs {
     NSMutableArray *catalogs = [NSMutableArray array];
     for (MSAddon *addon in self.addons) if (!addon.configurationRequired) [catalogs addObjectsFromArray:addon.catalogs];
@@ -410,6 +434,12 @@ static NSArray *MSConfigurationFields(id raw) {
     self.addons = [self.builtIns arrayByAddingObjectsFromArray:custom]; self.loadError = nil;
     [NSNotificationCenter.defaultCenter postNotificationName:MSAddonsDidChangeNotification object:self];
     return YES;
+}
+- (BOOL)saveTorrentioManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError **)error {
+    if (![self reloadWithError:error]) return NO;
+    MSAddon *existing = nil;
+    for (MSAddon *addon in self.addons) if (!addon.builtIn && [addon.identifier isEqualToString:@"com.stremio.torrentio.addon"]) { existing = addon; break; }
+    return existing ? [self replaceAddon:existing manifest:manifest URL:URL error:error] : [self addManifest:manifest URL:URL error:error];
 }
 - (BOOL)addManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError **)error {
     MSAddon *addon = [MSAddon addonWithManifest:manifest URL:URL error:error]; if (!addon) return NO;

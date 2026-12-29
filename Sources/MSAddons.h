@@ -54,6 +54,8 @@ FOUNDATION_EXPORT NSString * const MSAddonsDidChangeNotification;
 @property(nonatomic, strong, readonly, nullable) NSError *loadError;
 - (BOOL)reloadWithError:(NSError * _Nullable * _Nullable)error;
 - (BOOL)addManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError * _Nullable * _Nullable)error;
+// Adds Torrentio, or updates the existing non-built-in Torrentio connection.
+- (BOOL)saveTorrentioManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)replaceAddon:(MSAddon *)existing manifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)removeAddon:(MSAddon *)addon error:(NSError * _Nullable * _Nullable)error;
 @end

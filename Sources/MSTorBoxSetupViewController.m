@@ -95,7 +95,7 @@
         typeof(self) self=weakSelf; if (!self || !self.visible || generation!=self.generation) return;
         self.request=nil; self.loading=NO; self.keyField.enabled=YES;
         NSError *failure=error;
-        if (!failure && ![MSAddonStore.sharedStore addManifest:manifest URL:URL error:&failure]) { /* Deliberate URL-free store error. */ }
+        if (!failure && ![MSAddonStore.sharedStore saveTorrentioManifest:manifest URL:URL error:&failure]) { /* Deliberate URL-free store error. */ }
         self.statusText=failure ? failure.localizedDescription : @"Torrentio is connected. Return to Discover, choose a title, then Sources.";
         [self.tableView reloadData];
     }];
