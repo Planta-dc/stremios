@@ -1,0 +1,128 @@
+name: patch-hide-filter
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          def patch(path, edits):
+              s=open(path).read()
+              for old,new in edits:
+                  assert s.count(old)==1, (path, old[:60])
+                  s=s.replace(old,new)
+              open(path,'w').write(s)
+          host='\n'.join([
+            "// UISwitch's iOS 12 alignment rect is narrower than its native frame. Hosting",
+            '// that frame keeps the visible right edge aligned without altering the control.',
+            '@interface MSNativeSwitchHost : UIView',
+            '@property(nonatomic,strong) UISwitch *toggle;',
+            '- (instancetype)initWithToggle:(UISwitch *)toggle;',
+            '@end',
+            '@implementation MSNativeSwitchHost',
+            '- (instancetype)initWithToggle:(UISwitch *)toggle {',
+            '    if ((self = [super initWithFrame:CGRectZero])) {',
+            '        _toggle = toggle; toggle.translatesAutoresizingMaskIntoConstraints = YES; [self addSubview:toggle];',
+            '        [self setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];',
+            '        [self setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];',
+            '    } return self;',
+            '}',
+            '- (CGSize)intrinsicContentSize { CGSize size = [self.toggle sizeThatFits:CGSizeZero]; return CGSizeMake(size.width,MAX(44,size.height)); }',
+            '- (void)layoutSubviews { [super layoutSubviews]; CGSize size = [self.toggle sizeThatFits:CGSizeZero]; self.toggle.frame = CGRectMake(self.bounds.size.width-size.width,(self.bounds.size.height-size.height)/2,size.width,size.height); }',
+            '@end',
+          ])+'\n'
+          props_old='\n'.join([
+            '@property(nonatomic,strong) UIButton *providerButton, *resolutionButton, *clearButton;',
+            '@property(nonatomic,strong) UISwitch *compatibleSwitch;',
+            '@property(nonatomic,strong) UILabel *compatibilityLabel;',
+            '@property(nonatomic,strong) UIStackView *filterBar, *compatibilityRow;',
+            '@property(nonatomic,strong) NSLayoutConstraint *compatibilityWidth;',
+          ])
+          props_new='\n'.join([
+            '@property(nonatomic,strong) UIButton *providerButton, *resolutionButton, *compatibilityButton, *clearButton;',
+            '@property(nonatomic,strong) UIStackView *filterBar;',
+            '@property(nonatomic) BOOL hideUnsupported;',
+          ])
+          init_old='\n'.join([
+            '        [NSUserDefaults.standardUserDefaults registerDefaults:@{MSCompatibleFilterKey:@YES}];',
+            '        id provider = [NSUserDefaults.standardUserDefaults objectForKey:MSProviderFilterKey], resolution = [NSUserDefaults.standardUserDefaults objectForKey:MSResolutionFilterKey];',
+          ])
+          init_new='\n'.join([
+            '        [NSUserDefaults.standardUserDefaults registerDefaults:@{MSCompatibleFilterKey:@YES}];',
+            '        _hideUnsupported = [NSUserDefaults.standardUserDefaults boolForKey:MSCompatibleFilterKey];',
+            '        id provider = [NSUserDefaults.standardUserDefaults objectForKey:MSProviderFilterKey], resolution = [NSUserDefaults.standardUserDefaults objectForKey:MSResolutionFilterKey];',
+          ])
+          vd_old='\n'.join([
+            '    UIStackView *filters = [[UIStackView alloc] initWithArrangedSubviews:@[self.providerButton,self.resolutionButton]]; filters.spacing = 12; filters.distribution = UIStackViewDistributionFillEqually;',
+            '    self.compatibilityLabel = MSLabel(UIFontTextStyleSubheadline,MSPrimaryColor()); self.compatibilityLabel.text = @"Hide unsupported";',
+            '    self.compatibleSwitch = [UISwitch new]; self.compatibleSwitch.onTintColor = MSAccentColor(); self.compatibleSwitch.on = [NSUserDefaults.standardUserDefaults boolForKey:MSCompatibleFilterKey]; self.compatibleSwitch.accessibilityLabel = @"Hide unsupported sources";',
+            '    [self.compatibleSwitch addTarget:self action:@selector(filtersChanged) forControlEvents:UIControlEventValueChanged];',
+            '    [self.compatibleSwitch setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];',
+            '    [self.compatibleSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];',
+            '    MSNativeSwitchHost *switchHost = [[MSNativeSwitchHost alloc] initWithToggle:self.compatibleSwitch];',
+            '    self.compatibilityRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.compatibilityLabel,switchHost]]; self.compatibilityRow.alignment = UIStackViewAlignmentCenter; self.compatibilityRow.spacing = 12;',
+            '    NSLayoutConstraint *switchHeight = [self.compatibilityRow.heightAnchor constraintGreaterThanOrEqualToConstant:44]; switchHeight.priority = 999; switchHeight.active = YES;',
+            '    self.compatibilityWidth = [self.compatibilityRow.widthAnchor constraintEqualToConstant:200];',
+            '    self.filterBar = [[UIStackView alloc] initWithArrangedSubviews:@[filters,self.compatibilityRow]]; self.filterBar.spacing = 16; self.filterBar.alignment = UIStackViewAlignmentCenter;',
+          ])
+          vd_new='\n'.join([
+            '    self.compatibilityButton = MSButton(@"Hide unsupported",NO);',
+            '    [self.compatibilityButton addTarget:self action:@selector(toggleCompatibleFilter) forControlEvents:UIControlEventTouchUpInside];',
+            '    UIStackView *filters = [[UIStackView alloc] initWithArrangedSubviews:@[self.providerButton,self.resolutionButton,self.compatibilityButton]]; filters.spacing = 12; filters.distribution = UIStackViewDistributionFillEqually;',
+            '    self.filterBar = filters;',
+          ])
+          row_old='    for (MSStream *stream in self.streams) if ([stream matchesProvider:self.providerFilter resolution:self.resolutionFilter compatibleOnly:self.compatibleSwitch.on]) [rows addObject:stream];'
+          row_new='\n'.join([
+            '    for (MSStream *stream in self.streams) if ([stream matchesProvider:self.providerFilter resolution:self.resolutionFilter compatibleOnly:self.hideUnsupported]) [rows addObject:stream];',
+            '    [self.compatibilityButton setTitle:self.hideUnsupported ? @"✓ Hide unsupported" : @"Hide unsupported" forState:UIControlStateNormal];',
+            '    self.compatibilityButton.accessibilityLabel = @"Hide unsupported sources";',
+            '    self.compatibilityButton.accessibilityValue = self.hideUnsupported ? @"On" : @"Off";',
+            '    self.compatibilityButton.accessibilityHint = @"Show or hide sources that the player cannot use.";',
+          ])
+          clear_old='    self.clearButton.hidden = !(self.providerFilter.length || self.resolutionFilter.length || (self.streams.count && !self.filteredStreams.count && self.compatibleSwitch.on));'
+          clear_new='    self.clearButton.hidden = !(self.providerFilter.length || self.resolutionFilter.length || (self.streams.count && !self.filteredStreams.count && self.hideUnsupported));'
+          f_old='\n'.join([
+            '- (void)filtersChanged {',
+            '    [NSUserDefaults.standardUserDefaults setObject:self.providerFilter ?: @"" forKey:MSProviderFilterKey];',
+            '    [NSUserDefaults.standardUserDefaults setObject:self.resolutionFilter ?: @"" forKey:MSResolutionFilterKey];',
+            '    [NSUserDefaults.standardUserDefaults setBool:self.compatibleSwitch.on forKey:MSCompatibleFilterKey]; [self applyFilters];',
+            '}',
+            '- (void)clearFilters { self.providerFilter = @""; self.resolutionFilter = @""; self.compatibleSwitch.on = NO; [self filtersChanged]; }',
+          ])
+          f_new='\n'.join([
+            '- (void)toggleCompatibleFilter { self.hideUnsupported = !self.hideUnsupported; [self filtersChanged]; }',
+            '- (void)filtersChanged {',
+            '    [NSUserDefaults.standardUserDefaults setObject:self.providerFilter ?: @"" forKey:MSProviderFilterKey];',
+            '    [NSUserDefaults.standardUserDefaults setObject:self.resolutionFilter ?: @"" forKey:MSResolutionFilterKey];',
+            '    [NSUserDefaults.standardUserDefaults setBool:self.hideUnsupported forKey:MSCompatibleFilterKey]; [self applyFilters];',
+            '}',
+            '- (void)clearFilters { self.providerFilter = @""; self.resolutionFilter = @""; self.hideUnsupported = NO; [self filtersChanged]; }',
+          ])
+          sh_old='\n'.join([
+            '    self.compatibilityWidth.active = !stacked;',
+            '    CGFloat switchWidth = MAX(self.compatibleSwitch.intrinsicContentSize.width, [self.compatibleSwitch sizeThatFits:CGSizeZero].width);',
+            '    switchWidth = MAX(switchWidth,self.compatibleSwitch.bounds.size.width);',
+            '    self.compatibilityWidth.constant = self.compatibilityLabel.intrinsicContentSize.width + 12 + switchWidth;',
+          ])
+          patch('Sources/MSStreamListViewController.m', [
+            (host, ''),
+            (props_old, props_new),
+            (init_old, init_new),
+            (vd_old, vd_new),
+            (row_old, row_new),
+            (clear_old, clear_new),
+            (f_old, f_new),
+            (sh_old, ''),
+          ])
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSStreamListViewController.m
+          git diff --cached --quiet || git commit -m "Replace Hide unsupported switch with a tappable filter button"
+          git push
