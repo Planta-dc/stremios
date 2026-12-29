@@ -1,0 +1,92 @@
+name: patch-torrent-restore
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          p='Sources/MSTorrents.m'
+          s=open(p).read()
+          edits=[
+            ('    for (NSMutableDictionary *record in _records) [self attachRecord:record];', '    for (NSMutableDictionary *record in _records) [self attachRecord:record start:NO];'),
+            ('    [_records insertObject:record atIndex:0];\n    [self attachRecord:record];', '    [_records insertObject:record atIndex:0];\n    [self attachRecord:record start:YES];'),
+            ('        if (!torrent) [self attachRecord:record];', '        if (!torrent) [self attachRecord:record start:NO];'),
+            ('                record[MSTaskCompleteKey] = @NO;\n                _dirty = YES;\n                if (!paused && stat && stat->activity == TR_STATUS_STOPPED) tr_torrentStart(torrent);', '                record[MSTaskCompleteKey] = @NO;\n                _dirty = YES;'),
+          ]
+          for old,new in edits:
+              assert s.count(old)==1, old
+              s=s.replace(old,new)
+          o=[
+            "- (void)attachRecord:(NSMutableDictionary *)record {",
+            "    NSString *identifier = record[MSTaskIdentifierKey];",
+            "    if (_handles[identifier]) return;",
+            "    BOOL paused = [record[MSTaskPausedKey] boolValue];",
+            "    BOOL complete = [record[MSTaskCompleteKey] boolValue];",
+            "    // A paused or finished task is created stopped and never started here.",
+            "    BOOL shouldRun = !paused && !complete;",
+            "    tr_ctor *ctor = tr_ctorNew(_session);",
+            "    int parsed = tr_ctorSetMetainfoFromMagnetLink(ctor, [record[MSTaskMagnetKey] UTF8String]);",
+            "    tr_ctorSetPaused(ctor, TR_FORCE, !shouldRun);",
+            "    tr_ctorSetDownloadDir(ctor, TR_FORCE, self.downloadDirectory.UTF8String);",
+            "    tr_torrent *torrent = parsed == TR_PARSE_OK ? tr_torrentNew(ctor, NULL, NULL) : NULL;",
+            "    tr_ctorFree(ctor);",
+            "    if (!torrent) return;",
+            "    _handles[identifier] = [NSValue valueWithPointer:torrent];",
+            "    if (shouldRun) tr_torrentStart(torrent);",
+            "}",
+          ]
+          n=[
+            "- (void)attachRecord:(NSMutableDictionary *)record start:(BOOL)start {",
+            "    NSString *identifier = record[MSTaskIdentifierKey];",
+            "    if (_handles[identifier]) return;",
+            "    BOOL paused = [record[MSTaskPausedKey] boolValue];",
+            "    BOOL complete = [record[MSTaskCompleteKey] boolValue];",
+            "    // A finished file that is still on disk must never download again.",
+            "    NSString *storedPath = [record[MSTaskFilePathKey] isKindOfClass:NSString.class] ? record[MSTaskFilePathKey] : nil;",
+            "    if (storedPath.length && [NSFileManager.defaultManager fileExistsAtPath:[self.downloadDirectory stringByAppendingPathComponent:storedPath]]) {",
+            "        if (!complete) { record[MSTaskCompleteKey] = @YES; _dirty = YES; }",
+            "        complete = YES;",
+            "    }",
+            "    // Saved tasks are restored stopped. A download starts only when the user",
+            "    // adds it or taps Resume. Entering the app must not start a download.",
+            "    if (!start && !paused) {",
+            "        record[MSTaskPausedKey] = @YES;",
+            "        paused = YES;",
+            "        _dirty = YES;",
+            "    }",
+            "    BOOL shouldRun = start && !paused && !complete;",
+            "    tr_ctor *ctor = tr_ctorNew(_session);",
+            "    int parsed = tr_ctorSetMetainfoFromMagnetLink(ctor, [record[MSTaskMagnetKey] UTF8String]);",
+            "    tr_ctorSetPaused(ctor, TR_FORCE, !shouldRun);",
+            "    tr_ctorSetDownloadDir(ctor, TR_FORCE, self.downloadDirectory.UTF8String);",
+            "    tr_torrent *torrent = parsed == TR_PARSE_OK ? tr_torrentNew(ctor, NULL, NULL) : NULL;",
+            "    tr_ctorFree(ctor);",
+            "    if (!torrent) return;",
+            "    _handles[identifier] = [NSValue valueWithPointer:torrent];",
+            "    if (shouldRun) tr_torrentStart(torrent);",
+            "}",
+          ]
+          old="\n".join(o); new="\n".join(n)
+          assert s.count(old)==1, "attachRecord"
+          s=s.replace(old,new)
+          open(p,'w').write(s)
+          p='Sources/MSTorrents.h'
+          h=open(p).read()
+          old="/// Starts the engine and resumes saved tasks. Safe to call more than once."
+          new="/// Starts the engine and restores saved tasks in a stopped state. A download\n/// starts only after the user adds it or taps Resume. Safe to call more than once."
+          assert h.count(old)==1, "header"
+          h=h.replace(old,new)
+          open(p,'w').write(h)
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSTorrents.m Sources/MSTorrents.h
+          git diff --cached --quiet || git commit -m "Keep saved torrents stopped on app entry"
+          git push
