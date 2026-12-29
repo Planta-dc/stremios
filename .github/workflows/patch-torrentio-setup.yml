@@ -1,0 +1,42 @@
+name: patch-torrentio-setup
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          def patch(path, edits):
+              s=open(path).read()
+              for old,new in edits:
+                  assert s.count(old)==1, (path, old[:60])
+                  s=s.replace(old,new)
+              open(path,'w').write(s)
+          old_method='\n'.join([
+            '- (void)addAddon { self.editingAddon=nil; [self promptForAddon]; }',
+            "// Add Torrentio's public manifest directly. This lets the iPad set up sources",
+            '// without opening a web page in the old Safari browser.',
+            '- (void)connectTorrentio {',
+            '    if (self.loading || self.importing) return;',
+            '    self.editingAddon = nil;',
+            '    [self fetchManifest:[NSURL URLWithString:@"https://torrentio.strem.fun/manifest.json"]];',
+            '}',
+          ])
+          patch('Sources/MSAddonsViewController.m', [
+            ('#import "MSTorBoxSetupViewController.h"\n', '#import "MSTorBoxSetupViewController.h"\n#import "MSTorrentioSetupViewController.h"\n'),
+            ('cell.textLabel.text=@"Connect Torrentio"; cell.detailTextLabel.text=@"Add Torrentio sources. No account or web browser needed.";', 'cell.textLabel.text=@"Configure Torrentio"; cell.detailTextLabel.text=@"Choose sort, quality filters and limits. No web browser needed.";'),
+            ('if (path.row==0) [self connectTorrentio];', 'if (path.row==0) [self.navigationController pushViewController:[MSTorrentioSetupViewController new] animated:YES];'),
+            (old_method, '- (void)addAddon { self.editingAddon=nil; [self promptForAddon]; }'),
+          ])
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSAddonsViewController.m
+          git diff --cached --quiet || git commit -m "Open in-app Torrentio setup from Add-ons"
+          git push
