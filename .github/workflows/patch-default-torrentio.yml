@@ -1,0 +1,106 @@
+name: patch-default-torrentio
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          def patch(path, edits):
+              s=open(path).read()
+              for old,new in edits:
+                  assert s.count(old)==1, (path, old[:60])
+                  s=s.replace(old,new)
+              open(path,'w').write(s)
+          patch('Sources/MSAddons.h', [
+            ('- (BOOL)addManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError * _Nullable * _Nullable)error;',
+             '- (BOOL)addManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError * _Nullable * _Nullable)error;\n// Adds Torrentio, or updates the existing non-built-in Torrentio connection.\n- (BOOL)saveTorrentioManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError * _Nullable * _Nullable)error;'),
+          ])
+          ext_old='\n'.join([
+            '@interface MSAddonStore ()',
+            '@property(nonatomic, copy, readwrite) NSArray<MSAddon *> *addons;',
+            '@property(nonatomic, strong, readwrite) NSError *loadError;',
+            '@property(nonatomic, copy) NSArray<MSAddon *> *builtIns;',
+            '@end',
+          ])
+          ext_new='\n'.join([
+            '@interface MSAddonStore ()',
+            '@property(nonatomic, copy, readwrite) NSArray<MSAddon *> *addons;',
+            '@property(nonatomic, strong, readwrite) NSError *loadError;',
+            '@property(nonatomic, copy) NSArray<MSAddon *> *builtIns;',
+            '#ifndef MS_ADDON_STORE_TESTING',
+            '- (void)seedDefaultTorrentioIfNeeded;',
+            '#endif',
+            '@end',
+          ])
+          init_old='\n'.join([
+            '        cinemeta.builtIn = YES; subtitles.builtIn = YES; _builtIns = @[cinemeta, subtitles]; _addons = _builtIns;',
+            '        [self reloadWithError:nil];',
+            '    }',
+            '    return self;',
+            '}',
+          ])
+          init_new='\n'.join([
+            '        cinemeta.builtIn = YES; subtitles.builtIn = YES; _builtIns = @[cinemeta, subtitles]; _addons = _builtIns;',
+            '        [self reloadWithError:nil];',
+            '#ifndef MS_ADDON_STORE_TESTING',
+            '        [self seedDefaultTorrentioIfNeeded];',
+            '#endif',
+            '    }',
+            '    return self;',
+            '}',
+            '#ifndef MS_ADDON_STORE_TESTING',
+            '// Add Torrentio once on first launch with options that fit the iPad 4, so',
+            '// sources work without a browser or a copied link. The user can remove or',
+            '// replace it later.',
+            '- (void)seedDefaultTorrentioIfNeeded {',
+            '    static NSString *const seededKey = @"MiniStream.torrentioDefaultSeeded";',
+            '    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;',
+            '    if ([defaults boolForKey:seededKey] || self.loadError) return;',
+            '    for (MSAddon *addon in self.addons) if ([addon.identifier isEqualToString:@"com.stremio.torrentio.addon"]) { [defaults setBool:YES forKey:seededKey]; return; }',
+            '    NSURL *URL = [NSURL URLWithString:@"https://torrentio.strem.fun/qualityfilter=4k,hdrall,threed,scr,cam/manifest.json"];',
+            '    NSDictionary *manifest = @{@"id":@"com.stremio.torrentio.addon", @"version":@"0.0.15", @"name":@"Torrentio",',
+            '        @"types":@[@"movie", @"series", @"anime"], @"resources":@[@"stream"], @"idPrefixes":@[@"tt", @"kitsu"]};',
+            '    NSError *error = nil;',
+            '    if ([self addManifest:manifest URL:URL error:&error] || ([error.domain isEqualToString:@"MiniStreamAddons"] && error.code == 5)) {',
+            '        [defaults setBool:YES forKey:seededKey];',
+            '    }',
+            '}',
+            '#endif',
+          ])
+          add_old='\n'.join([
+            '- (BOOL)addManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError **)error {',
+            '    MSAddon *addon = [MSAddon addonWithManifest:manifest URL:URL error:error]; if (!addon) return NO;',
+          ])
+          add_new='\n'.join([
+            '- (BOOL)saveTorrentioManifest:(NSDictionary *)manifest URL:(NSURL *)URL error:(NSError **)error {',
+            '    if (![self reloadWithError:error]) return NO;',
+            '    MSAddon *existing = nil;',
+            '    for (MSAddon *addon in self.addons) if (!addon.builtIn && [addon.identifier isEqualToString:@"com.stremio.torrentio.addon"]) { existing = addon; break; }',
+            '    return existing ? [self replaceAddon:existing manifest:manifest URL:URL error:error] : [self addManifest:manifest URL:URL error:error];',
+            '}',
+            add_old,
+          ])
+          patch('Sources/MSAddons.m', [
+            (ext_old, ext_new),
+            (init_old, init_new),
+            (add_old, add_new),
+          ])
+          patch('Sources/MSTorrentioSetupViewController.m', [
+            ('} else if (![MSAddonStore.sharedStore addManifest:manifest URL:URL error:&failure]) {', '} else if (![MSAddonStore.sharedStore saveTorrentioManifest:manifest URL:URL error:&failure]) {'),
+          ])
+          patch('Sources/MSTorBoxSetupViewController.m', [
+            ('if (!failure && ![MSAddonStore.sharedStore addManifest:manifest URL:URL error:&failure]) {', 'if (!failure && ![MSAddonStore.sharedStore saveTorrentioManifest:manifest URL:URL error:&failure]) {'),
+          ])
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Sources/MSAddons.h Sources/MSAddons.m Sources/MSTorrentioSetupViewController.m Sources/MSTorBoxSetupViewController.m
+          git diff --cached --quiet || git commit -m "Add default Torrentio add-on on first launch"
+          git push
