@@ -80,6 +80,7 @@ static BOOL MSIsVideoFile(NSString *name) {
         _handles = [NSMutableDictionary dictionary];
         _tasks = [NSMutableArray array];
         [self createDirectories];
+        [self migrateDownloadsIfNeeded];
         [self loadRecords];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appDidBecomeActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appWillResignActive:) name:UIApplicationWillResignActiveNotification object:nil];
@@ -99,7 +100,11 @@ static BOOL MSIsVideoFile(NSString *name) {
     return [url URLByAppendingPathComponent:@"StremIOS" isDirectory:YES].path;
 }
 
-- (NSString *)downloadDirectory { return [[self applicationSupportDirectory] stringByAppendingPathComponent:@"Downloads"]; }
+- (NSString *)documentDirectory {
+    NSURL *url = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    return url.path;
+}
+- (NSString *)downloadDirectory { return [self.documentDirectory stringByAppendingPathComponent:@"Downloads"]; }
 - (NSString *)sessionDirectory { return [[self applicationSupportDirectory] stringByAppendingPathComponent:@"TorrentSession"]; }
 - (NSString *)indexPath { return [[self applicationSupportDirectory] stringByAppendingPathComponent:@"downloads.json"]; }
 
@@ -109,6 +114,23 @@ static BOOL MSIsVideoFile(NSString *name) {
         [fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:@{NSFileProtectionKey:NSFileProtectionCompleteUntilFirstUserAuthentication} error:nil];
         [ [NSURL fileURLWithPath:path] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
     }
+}
+
+// Older versions kept downloads in Application Support. Move them into the
+// Documents folder once so finished files stay playable.
+- (void)migrateDownloadsIfNeeded {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *oldPath = [[self applicationSupportDirectory] stringByAppendingPathComponent:@"Downloads"];
+    NSString *newPath = self.downloadDirectory;
+    if ([oldPath isEqualToString:newPath] || ![fm fileExistsAtPath:oldPath]) return;
+    [fm createDirectoryAtPath:newPath withIntermediateDirectories:YES attributes:nil error:nil];
+    for (NSString *name in [fm contentsOfDirectoryAtPath:oldPath error:nil] ?: @[]) {
+        NSString *from = [oldPath stringByAppendingPathComponent:name];
+        NSString *to = [newPath stringByAppendingPathComponent:name];
+        if ([fm fileExistsAtPath:to]) continue;
+        [fm moveItemAtPath:from toPath:to error:nil];
+    }
+    if ([fm contentsOfDirectoryAtPath:oldPath error:nil].count == 0) [fm removeItemAtPath:oldPath error:nil];
 }
 
 - (void)loadRecords {
