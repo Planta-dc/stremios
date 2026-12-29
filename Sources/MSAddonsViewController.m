@@ -4,6 +4,7 @@
 #import "MSHTTPClient.h"
 #import "MSTheme.h"
 #import "MSTorBoxSetupViewController.h"
+#import "MSTorrentioSetupViewController.h"
 #import <math.h>
 #import "MSCompat.h"
 
@@ -121,7 +122,7 @@
     cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     if (indexPath.section==2) {
-        if (indexPath.row==0) { cell.textLabel.text=@"Connect Torrentio"; cell.detailTextLabel.text=@"Add Torrentio sources. No account or web browser needed."; }
+        if (indexPath.row==0) { cell.textLabel.text=@"Configure Torrentio"; cell.detailTextLabel.text=@"Choose sort, quality filters and limits. No web browser needed."; }
         else if (indexPath.row==1) { cell.textLabel.text=@"Configured add-on link"; cell.detailTextLabel.text=@"Paste a manifest link from your provider."; }
         else { cell.textLabel.text=@"Connect TorBox"; cell.detailTextLabel.text=@"Validate your API key, then choose a connector."; }
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; cell.accessibilityTraits=UIAccessibilityTraitButton; return cell;
@@ -142,7 +143,7 @@
     [tableView deselectRowAtIndexPath:path animated:YES];
     if (self.loading || self.importing || self.presentedViewController) return;
     if (path.section==2) {
-        if (path.row==0) [self connectTorrentio];
+        if (path.row==0) [self.navigationController pushViewController:[MSTorrentioSetupViewController new] animated:YES];
         else if (path.row==1) [self addAddon];
         else [self.navigationController pushViewController:[MSTorBoxSetupViewController new] animated:YES];
     } else if(path.section==1) [self showActionsForAddon:[self addonAtIndexPath:path] atIndexPath:path];
@@ -158,13 +159,6 @@
     [self presentViewController:actions animated:YES completion:nil];
 }
 - (void)addAddon { self.editingAddon=nil; [self promptForAddon]; }
-// Add Torrentio's public manifest directly. This lets the iPad set up sources
-// without opening a web page in the old Safari browser.
-- (void)connectTorrentio {
-    if (self.loading || self.importing) return;
-    self.editingAddon = nil;
-    [self fetchManifest:[NSURL URLWithString:@"https://torrentio.strem.fun/manifest.json"]];
-}
 - (void)promptForAddon {
     if (self.loading || self.importing) return;
     if (self.presentedViewController) {
