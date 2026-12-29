@@ -16,23 +16,6 @@
 static NSString *const MSProviderFilterKey = @"MiniStream.sourceFilter.provider";
 static NSString *const MSResolutionFilterKey = @"MiniStream.sourceFilter.resolution";
 static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compatible";
-// UISwitch's iOS 12 alignment rect is narrower than its native frame. Hosting
-// that frame keeps the visible right edge aligned without altering the control.
-@interface MSNativeSwitchHost : UIView
-@property(nonatomic,strong) UISwitch *toggle;
-- (instancetype)initWithToggle:(UISwitch *)toggle;
-@end
-@implementation MSNativeSwitchHost
-- (instancetype)initWithToggle:(UISwitch *)toggle {
-    if ((self = [super initWithFrame:CGRectZero])) {
-        _toggle = toggle; toggle.translatesAutoresizingMaskIntoConstraints = YES; [self addSubview:toggle];
-        [self setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        [self setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    } return self;
-}
-- (CGSize)intrinsicContentSize { CGSize size = [self.toggle sizeThatFits:CGSizeZero]; return CGSizeMake(size.width,MAX(44,size.height)); }
-- (void)layoutSubviews { [super layoutSubviews]; CGSize size = [self.toggle sizeThatFits:CGSizeZero]; self.toggle.frame = CGRectMake(self.bounds.size.width-size.width,(self.bounds.size.height-size.height)/2,size.width,size.height); }
-@end
 @interface MSStreamCell : UITableViewCell
 @property(nonatomic,strong) UIView *card;
 @property(nonatomic,strong) UILabel *nameLabel, *sourceLabel;
@@ -66,11 +49,9 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
 @property(nonatomic,copy) NSArray<MSAddon *> *addons;
 @property(nonatomic,strong) UIView *header;
 @property(nonatomic,strong) UILabel *heading, *message;
-@property(nonatomic,strong) UIButton *providerButton, *resolutionButton, *clearButton;
-@property(nonatomic,strong) UISwitch *compatibleSwitch;
-@property(nonatomic,strong) UILabel *compatibilityLabel;
-@property(nonatomic,strong) UIStackView *filterBar, *compatibilityRow;
-@property(nonatomic,strong) NSLayoutConstraint *compatibilityWidth;
+@property(nonatomic,strong) UIButton *providerButton, *resolutionButton, *compatibilityButton, *clearButton;
+@property(nonatomic,strong) UIStackView *filterBar;
+@property(nonatomic) BOOL hideUnsupported;
 @property(nonatomic,copy) NSString *providerFilter, *resolutionFilter, *preferredBingeGroup, *preferredProvider;
 @property(nonatomic) BOOL visible, loaded, needsReload, openingSource;
 @property(nonatomic) NSUInteger playbackGeneration;
@@ -89,6 +70,7 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
         _metadata = metadata; _episode = episode;
         if (!episode && [metadata.type isEqual:@"movie"] && [videoIdentifier isKindOfClass:NSString.class] && videoIdentifier.length > 0 && videoIdentifier.length <= 1024 && ![videoIdentifier containsString:@"://"] && [videoIdentifier rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound) _movieVideoIdentifier = [videoIdentifier copy]; _streams = [NSMutableArray array]; _filteredStreams = @[]; _requests = [NSMutableArray array]; self.title = @"Sources";
         [NSUserDefaults.standardUserDefaults registerDefaults:@{MSCompatibleFilterKey:@YES}];
+        _hideUnsupported = [NSUserDefaults.standardUserDefaults boolForKey:MSCompatibleFilterKey];
         id provider = [NSUserDefaults.standardUserDefaults objectForKey:MSProviderFilterKey], resolution = [NSUserDefaults.standardUserDefaults objectForKey:MSResolutionFilterKey];
         _providerFilter = [provider isKindOfClass:NSString.class] && [provider length] <= 200 ? provider : @"";
         _resolutionFilter = [resolution isKindOfClass:NSString.class] && [@[@"2160p",@"1440p",@"1080p",@"720p",@"576p",@"480p",@"360p",@"unreported"] containsObject:resolution] ? resolution : @"";
@@ -103,17 +85,10 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
     self.message = MSLabel(UIFontTextStyleFootnote,MSSecondaryColor());
     self.providerButton = MSButton(@"All providers ▾",NO); [self.providerButton addTarget:self action:@selector(chooseProvider) forControlEvents:UIControlEventTouchUpInside];
     self.resolutionButton = MSButton(@"Any resolution ▾",NO); [self.resolutionButton addTarget:self action:@selector(chooseResolution) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *filters = [[UIStackView alloc] initWithArrangedSubviews:@[self.providerButton,self.resolutionButton]]; filters.spacing = 12; filters.distribution = UIStackViewDistributionFillEqually;
-    self.compatibilityLabel = MSLabel(UIFontTextStyleSubheadline,MSPrimaryColor()); self.compatibilityLabel.text = @"Hide unsupported";
-    self.compatibleSwitch = [UISwitch new]; self.compatibleSwitch.onTintColor = MSAccentColor(); self.compatibleSwitch.on = [NSUserDefaults.standardUserDefaults boolForKey:MSCompatibleFilterKey]; self.compatibleSwitch.accessibilityLabel = @"Hide unsupported sources";
-    [self.compatibleSwitch addTarget:self action:@selector(filtersChanged) forControlEvents:UIControlEventValueChanged];
-    [self.compatibleSwitch setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [self.compatibleSwitch setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    MSNativeSwitchHost *switchHost = [[MSNativeSwitchHost alloc] initWithToggle:self.compatibleSwitch];
-    self.compatibilityRow = [[UIStackView alloc] initWithArrangedSubviews:@[self.compatibilityLabel,switchHost]]; self.compatibilityRow.alignment = UIStackViewAlignmentCenter; self.compatibilityRow.spacing = 12;
-    NSLayoutConstraint *switchHeight = [self.compatibilityRow.heightAnchor constraintGreaterThanOrEqualToConstant:44]; switchHeight.priority = 999; switchHeight.active = YES;
-    self.compatibilityWidth = [self.compatibilityRow.widthAnchor constraintEqualToConstant:200];
-    self.filterBar = [[UIStackView alloc] initWithArrangedSubviews:@[filters,self.compatibilityRow]]; self.filterBar.spacing = 16; self.filterBar.alignment = UIStackViewAlignmentCenter;
+    self.compatibilityButton = MSButton(@"Hide unsupported",NO);
+    [self.compatibilityButton addTarget:self action:@selector(toggleCompatibleFilter) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *filters = [[UIStackView alloc] initWithArrangedSubviews:@[self.providerButton,self.resolutionButton,self.compatibilityButton]]; filters.spacing = 12; filters.distribution = UIStackViewDistributionFillEqually;
+    self.filterBar = filters;
     self.clearButton = [UIButton buttonWithType:UIButtonTypeSystem]; [self.clearButton setTitle:@"Clear filters" forState:UIControlStateNormal]; self.clearButton.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]; self.clearButton.titleLabel.adjustsFontForContentSizeCategory = YES; self.clearButton.contentEdgeInsets = UIEdgeInsetsMake(8,10,8,10); self.clearButton.accessibilityLabel = @"Clear filters and show all sources";
     [self.clearButton.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [self.clearButton setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -199,7 +174,11 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
 - (BOOL)isPreferred:(MSStream *)stream { return self.preferredBingeGroup.length && [stream.providerIdentifier isEqualToString:self.preferredProvider] && [stream.bingeGroup isEqualToString:self.preferredBingeGroup]; }
 - (void)applyFilters {
     NSMutableArray *rows = [NSMutableArray array]; NSString *saved = self.savedFingerprint;
-    for (MSStream *stream in self.streams) if ([stream matchesProvider:self.providerFilter resolution:self.resolutionFilter compatibleOnly:self.compatibleSwitch.on]) [rows addObject:stream];
+    for (MSStream *stream in self.streams) if ([stream matchesProvider:self.providerFilter resolution:self.resolutionFilter compatibleOnly:self.hideUnsupported]) [rows addObject:stream];
+    [self.compatibilityButton setTitle:self.hideUnsupported ? @"✓ Hide unsupported" : @"Hide unsupported" forState:UIControlStateNormal];
+    self.compatibilityButton.accessibilityLabel = @"Hide unsupported sources";
+    self.compatibilityButton.accessibilityValue = self.hideUnsupported ? @"On" : @"Off";
+    self.compatibilityButton.accessibilityHint = @"Show or hide sources that the player cannot use.";
     // Preserve each add-on's ordering except a known prior source / next-episode group.
     NSMutableArray *preferred = [NSMutableArray array], *remaining = [NSMutableArray array];
     for (MSStream *stream in rows) { if ((saved.length && [stream.sourceFingerprint isEqualToString:saved]) || [self isPreferred:stream]) [preferred addObject:stream]; else [remaining addObject:stream]; }
@@ -217,15 +196,16 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
     else if (!self.streams.count) self.message.text = self.failures ? @"Sources unavailable. Pull down to retry." : @"No sources for this title.";
     else if (!self.filteredStreams.count) self.message.text = @"No sources match these filters.";
     else self.message.text = [NSString stringWithFormat:@"%lu of %lu sources%@%@",(unsigned long)self.filteredStreams.count,(unsigned long)self.streams.count,self.failures ? @" · Some add-ons unavailable" : @"",self.streams.count >= 500 ? @" · List capped at 500" : @""];
-    self.clearButton.hidden = !(self.providerFilter.length || self.resolutionFilter.length || (self.streams.count && !self.filteredStreams.count && self.compatibleSwitch.on));
+    self.clearButton.hidden = !(self.providerFilter.length || self.resolutionFilter.length || (self.streams.count && !self.filteredStreams.count && self.hideUnsupported));
     [self sizeHeader]; [self.tableView reloadData];
 }
+- (void)toggleCompatibleFilter { self.hideUnsupported = !self.hideUnsupported; [self filtersChanged]; }
 - (void)filtersChanged {
     [NSUserDefaults.standardUserDefaults setObject:self.providerFilter ?: @"" forKey:MSProviderFilterKey];
     [NSUserDefaults.standardUserDefaults setObject:self.resolutionFilter ?: @"" forKey:MSResolutionFilterKey];
-    [NSUserDefaults.standardUserDefaults setBool:self.compatibleSwitch.on forKey:MSCompatibleFilterKey]; [self applyFilters];
+    [NSUserDefaults.standardUserDefaults setBool:self.hideUnsupported forKey:MSCompatibleFilterKey]; [self applyFilters];
 }
-- (void)clearFilters { self.providerFilter = @""; self.resolutionFilter = @""; self.compatibleSwitch.on = NO; [self filtersChanged]; }
+- (void)clearFilters { self.providerFilter = @""; self.resolutionFilter = @""; self.hideUnsupported = NO; [self filtersChanged]; }
 - (void)chooseProvider {
     if (self.presentedViewController) return;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Provider" message:nil preferredStyle:UIAlertControllerStyleActionSheet]; __weak typeof(self) weakSelf = self;
@@ -388,10 +368,7 @@ static NSString *const MSCompatibleFilterKey = @"MiniStream.sourceFilter.compati
     BOOL stacked = width < 620 || UIContentSizeCategoryIsAccessibilityCategory(self.traitCollection.preferredContentSizeCategory);
     self.filterBar.axis = stacked ? UILayoutConstraintAxisVertical : UILayoutConstraintAxisHorizontal;
     self.filterBar.alignment = stacked ? UIStackViewAlignmentFill : UIStackViewAlignmentCenter;
-    self.compatibilityWidth.active = !stacked;
-    CGFloat switchWidth = MAX(self.compatibleSwitch.intrinsicContentSize.width, [self.compatibleSwitch sizeThatFits:CGSizeZero].width);
-    switchWidth = MAX(switchWidth,self.compatibleSwitch.bounds.size.width);
-    self.compatibilityWidth.constant = self.compatibilityLabel.intrinsicContentSize.width + 12 + switchWidth;
+
     self.header.frame = CGRectMake(0,0,width,self.header.frame.size.height);
     CGFloat height = [self.header systemLayoutSizeFittingSize:CGSizeMake(width,UILayoutFittingCompressedSize.height) withHorizontalFittingPriority:UILayoutPriorityRequired verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
     if (fabs(height-self.header.frame.size.height) > 0.01) { self.header.frame = CGRectMake(0,0,width,height); self.tableView.tableHeaderView = self.header; }
