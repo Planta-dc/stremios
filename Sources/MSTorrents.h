@@ -63,7 +63,8 @@ FOUNDATION_EXPORT NSString * const MSTorrentsDidChangeNotification;
 + (instancetype)sharedManager;
 @property(nonatomic, copy, readonly) NSArray<MSTorrentTask *> *tasks;
 @property(nonatomic, readonly) BOOL hasActiveDownloads;
-/// Starts the engine and resumes saved tasks. Safe to call more than once.
+/// Starts the engine and restores saved tasks in a stopped state. A download
+/// starts only after the user adds it or taps Resume. Safe to call more than once.
 - (void)start;
 /// A nil return means the magnet could not be added. warning is the codec
 /// warning of the chosen source, or nil.

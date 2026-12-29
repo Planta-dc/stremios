@@ -157,18 +157,30 @@ static BOOL MSIsVideoFile(NSString *name) {
         }
     }
     if (!_session) return;
-    for (NSMutableDictionary *record in _records) [self attachRecord:record];
+    for (NSMutableDictionary *record in _records) [self attachRecord:record start:NO];
     [self refresh];
     [self scheduleTimer];
 }
 
-- (void)attachRecord:(NSMutableDictionary *)record {
+- (void)attachRecord:(NSMutableDictionary *)record start:(BOOL)start {
     NSString *identifier = record[MSTaskIdentifierKey];
     if (_handles[identifier]) return;
     BOOL paused = [record[MSTaskPausedKey] boolValue];
     BOOL complete = [record[MSTaskCompleteKey] boolValue];
-    // A paused or finished task is created stopped and never started here.
-    BOOL shouldRun = !paused && !complete;
+    // A finished file that is still on disk must never download again.
+    NSString *storedPath = [record[MSTaskFilePathKey] isKindOfClass:NSString.class] ? record[MSTaskFilePathKey] : nil;
+    if (storedPath.length && [NSFileManager.defaultManager fileExistsAtPath:[self.downloadDirectory stringByAppendingPathComponent:storedPath]]) {
+        if (!complete) { record[MSTaskCompleteKey] = @YES; _dirty = YES; }
+        complete = YES;
+    }
+    // Saved tasks are restored stopped. A download starts only when the user
+    // adds it or taps Resume. Entering the app must not start a download.
+    if (!start && !paused) {
+        record[MSTaskPausedKey] = @YES;
+        paused = YES;
+        _dirty = YES;
+    }
+    BOOL shouldRun = start && !paused && !complete;
     tr_ctor *ctor = tr_ctorNew(_session);
     int parsed = tr_ctorSetMetainfoFromMagnetLink(ctor, [record[MSTaskMagnetKey] UTF8String]);
     tr_ctorSetPaused(ctor, TR_FORCE, !shouldRun);
@@ -220,7 +232,7 @@ static BOOL MSIsVideoFile(NSString *name) {
     NSString *safeWarning = warning.length > 500 ? [warning substringToIndex:500] : warning;
     if (safeWarning.length) record[MSTaskWarningKey] = safeWarning;
     [_records insertObject:record atIndex:0];
-    [self attachRecord:record];
+    [self attachRecord:record start:YES];
     if (!_handles[identifier]) {
         [_records removeObject:record];
         _dirty = YES; [self saveRecords];
@@ -395,7 +407,7 @@ static BOOL MSIsVideoFile(NSString *name) {
         task.state = @"queued";
         task.fileIndex = -1;
 
-        if (!torrent) [self attachRecord:record];
+        if (!torrent) [self attachRecord:record start:NO];
         torrent = [self torrentForIdentifier:identifier];
         if (!torrent) { task.state = @"failed"; task.errorText = @"The download could not be restored."; [tasks addObject:task]; continue; }
 
@@ -457,7 +469,6 @@ static BOOL MSIsVideoFile(NSString *name) {
                 // The file was removed or is not complete any more.
                 record[MSTaskCompleteKey] = @NO;
                 _dirty = YES;
-                if (!paused && stat && stat->activity == TR_STATUS_STOPPED) tr_torrentStart(torrent);
             }
             if (paused) {
                 task.state = @"paused";
