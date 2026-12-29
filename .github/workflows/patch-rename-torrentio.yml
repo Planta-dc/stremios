@@ -1,0 +1,98 @@
+name: patch-rename-torrentio
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: patch
+        run: |
+          python3 - <<'PY'
+          def patch(path, edits):
+              s=open(path).read()
+              for old,new in edits:
+                  assert s.count(old)==1, (path, old[:60])
+                  s=s.replace(old,new)
+              open(path,'w').write(s)
+          patch('Resources/Info.plist', [
+            ('<key>CFBundleDisplayName</key>\n\t<string>StremIOS</string>', '<key>CFBundleDisplayName</key>\n\t<string>Torrentio</string>'),
+            ('<key>CFBundleName</key>\n\t<string>StremIOS</string>', '<key>CFBundleName</key>\n\t<string>Torrentio</string>'),
+          ])
+          patch('control', [
+            ('Name: StremIOS\n', 'Name: Torrentio\n'),
+            ('Maintainer: StremIOS iOS 8 port\n', 'Maintainer: Torrentio iOS 8 port\n'),
+            ('Author: StremIOS iOS 8 port\n', 'Author: Torrentio iOS 8 port\n'),
+          ])
+          patch('Sources/MSSettingsViewController.m', [
+            ('@"StremIOS\\nAn independent native client.', '@"Torrentio\\nAn independent native client.'),
+          ])
+          patch('Sources/MSPlaybackViewController.m', [
+            ('Paused while StremIOS was in the background.', 'Paused while Torrentio was in the background.'),
+          ])
+          patch('Sources/MSVLCPlaybackViewController.m', [
+            ('Close StremIOS from the app switcher before trying again.', 'Close Torrentio from the app switcher before trying again.'),
+          ])
+          patch('Sources/MSAddonImporter.m', [
+            ('The import paused when StremIOS became inactive.', 'The import paused when Torrentio became inactive.'),
+          ])
+          patch('Sources/MSStorageViewController.m', [
+            ('File sizes inside StremIOS.', 'File sizes inside Torrentio.'),
+          ])
+          cell_old='\n'.join([
+            '    if (indexPath.section==2) {',
+            '        cell.textLabel.text=indexPath.row==0 ? @"Configured add-on link" : @"Connect TorBox";',
+            '        cell.detailTextLabel.text=indexPath.row==0 ? @"Paste a manifest link from your provider." : @"Validate your API key, then choose a connector.";',
+            '        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; cell.accessibilityTraits=UIAccessibilityTraitButton; return cell;',
+            '    }',
+          ])
+          cell_new='\n'.join([
+            '    if (indexPath.section==2) {',
+            '        if (indexPath.row==0) { cell.textLabel.text=@"Connect Torrentio"; cell.detailTextLabel.text=@"Add Torrentio sources. No account or web browser needed."; }',
+            '        else if (indexPath.row==1) { cell.textLabel.text=@"Configured add-on link"; cell.detailTextLabel.text=@"Paste a manifest link from your provider."; }',
+            '        else { cell.textLabel.text=@"Connect TorBox"; cell.detailTextLabel.text=@"Validate your API key, then choose a connector."; }',
+            '        cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator; cell.accessibilityTraits=UIAccessibilityTraitButton; return cell;',
+            '    }',
+          ])
+          sel_old='\n'.join([
+            '    if (path.section==2) {',
+            '        if (path.row==0) [self addAddon];',
+            '        else [self.navigationController pushViewController:[MSTorBoxSetupViewController new] animated:YES];',
+            '    } else if(path.section==1) [self showActionsForAddon:[self addonAtIndexPath:path] atIndexPath:path];',
+          ])
+          sel_new='\n'.join([
+            '    if (path.section==2) {',
+            '        if (path.row==0) [self connectTorrentio];',
+            '        else if (path.row==1) [self addAddon];',
+            '        else [self.navigationController pushViewController:[MSTorBoxSetupViewController new] animated:YES];',
+            '    } else if(path.section==1) [self showActionsForAddon:[self addonAtIndexPath:path] atIndexPath:path];',
+          ])
+          add_old='- (void)addAddon { self.editingAddon=nil; [self promptForAddon]; }'
+          add_new='\n'.join([
+            add_old,
+            '// Add Torrentio\'s public manifest directly. This lets the iPad set up sources',
+            '// without opening a web page in the old Safari browser.',
+            '- (void)connectTorrentio {',
+            '    if (self.loading || self.importing) return;',
+            '    self.editingAddon = nil;',
+            '    [self fetchManifest:[NSURL URLWithString:@"https://torrentio.strem.fun/manifest.json"]];',
+            '}',
+          ])
+          patch('Sources/MSAddonsViewController.m', [
+            ('return section == 0 ? self.builtIns.count : section == 1 ? self.custom.count : 2;', 'return section == 0 ? self.builtIns.count : section == 1 ? self.custom.count : 3;'),
+            (cell_old, cell_new),
+            (sel_old, sel_new),
+            (add_old, add_new),
+          ])
+          import plistlib
+          info=plistlib.load(open('Resources/Info.plist','rb'))
+          assert info['CFBundleDisplayName']=='Torrentio' and info['CFBundleExecutable']=='StremIOS', info
+          PY
+      - name: commit
+        run: |
+          git config user.email "fix@local"
+          git config user.name "fix"
+          git add Resources/Info.plist control Sources/MSSettingsViewController.m Sources/MSPlaybackViewController.m Sources/MSVLCPlaybackViewController.m Sources/MSAddonImporter.m Sources/MSStorageViewController.m Sources/MSAddonsViewController.m
+          git diff --cached --quiet || git commit -m "Rename app to Torrentio and add one-tap Torrentio connection"
+          git push
